@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fingers</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --fg: #1d1d1f; --muted: #6e6e73; --line: #d9d7d2; --pad: #ffffff;
+    --accent: #e8590c; --ok: #2b8a3e; --code: #efede8;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151515; --fg: #ececec; --muted: #9a9a9f; --line: #2e2e30; --pad: #1e1e20;
+            --accent: #ff8a3d; --ok: #69db7c; --code: #222224; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 16px 64px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 28px; margin: 0; letter-spacing: -0.02em; }
+  h2 { font-size: 17px; margin: 40px 0 8px; }
+  p { color: var(--muted); margin: 4px 0 12px; }
+  #status { font-size: 14px; color: var(--muted); }
+  #status::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+                    background: var(--muted); margin-right: 8px; vertical-align: 1px; }
+  #status.on { color: var(--ok); }
+  #status.on::before { background: var(--ok); }
+  .pad { margin-top: 16px; background: var(--pad); border: 1px solid var(--line); border-radius: 14px;
+         aspect-ratio: 16 / 10; position: relative; overflow: hidden; }
+  canvas { width: 100%; height: 100%; display: block; }
+  .hint { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; margin-top: 12px; }
+  th, td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; }
+  pre { background: var(--code); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-size: 13px; margin: 0; }
+  code { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .snippet { position: relative; }
+  .snippet button { position: absolute; top: 8px; right: 8px; font: inherit; font-size: 12px; padding: 3px 10px;
+                    border-radius: 6px; border: 1px solid var(--line); background: var(--pad); color: var(--fg); cursor: pointer; }
+  a { color: var(--accent); }
+
+  /* Controls: only shown inside the Fingers app window, where they can talk to the app. */
+  .controls { display: none; margin-top: 16px; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  body.in-app .controls { display: grid; }
+  body.in-app main { padding-top: 20px; }
+  body.in-app .pad { aspect-ratio: auto; height: clamp(260px, 52vh, 620px); }
+  body.in-app #status.off { display: none; }
+  .control { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px;
+             background: var(--pad); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+  .control .label { min-width: 0; }
+  .control .label strong { display: block; font-weight: 600; font-size: 14px; }
+  .control .label span { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .switch { appearance: none; flex: none; width: 38px; height: 22px; border-radius: 11px; background: var(--line);
+            position: relative; cursor: pointer; transition: background .15s; margin: 0; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
+                   background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .15s; }
+  .switch:checked { background: var(--accent); }
+  .switch:checked::after { transform: translateX(16px); }
+  .switch:disabled { opacity: .4; cursor: default; }
+  .control button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 7px; cursor: pointer;
+                    border: 1px solid var(--line); background: var(--bg); color: var(--fg); flex: none; }
+  .control.perf.on { border-color: var(--accent); }
+  .control.perf.on button { background: var(--accent); border-color: var(--accent); color: #fff; }
+  kbd { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Fingers</h1>
+    <span id="status">Not connected — is the Fingers app running?</span>
+  </header>
+
+  <div class="controls" aria-label="Outputs">
+    <label class="control">
+      <span class="label"><strong>OSC</strong><span id="osc-target">127.0.0.1:9000</span></span>
+      <input type="checkbox" class="switch" id="osc" data-key="osc">
+    </label>
+    <label class="control">
+      <span class="label"><strong>OSC to local network</strong><span>Reach other computers</span></span>
+      <input type="checkbox" class="switch" id="oscBroadcast" data-key="oscBroadcast">
+    </label>
+    <label class="control">
+      <span class="label"><strong>MIDI</strong><span id="midi-note">Input called “Fingers”</span></span>
+      <input type="checkbox" class="switch" id="midi" data-key="midi">
+    </label>
+    <label class="control">
+      <span class="label"><strong>Browser pages</strong><span id="web-note">Hydra, Strudel, p5…</span></span>
+      <input type="checkbox" class="switch" id="web" data-key="web">
+    </label>
+    <div class="control perf" id="perf">
+      <span class="label"><strong>Performance mode</strong><span id="perf-note">Freeze the cursor while you play · <kbd>⌃⌥⌘T</kbd></span></span>
+      <button type="button" id="perf-button">Turn on</button>
+    </div>
+    <div class="control">
+      <span class="label"><strong>Trackpads</strong><span id="trackpads-note">–</span></span>
+      <button type="button" id="reconnect">Reconnect</button>
+    </div>
+  </div>
+
+  <div class="pad">
+    <canvas id="pad"></canvas>
+    <div class="hint" id="hint">Put some fingers on your trackpad</div>
+  </div>
+
+  <table>
+    <thead><tr><th>finger</th><th>x</th><th>y</th><th>pressure</th><th>size</th><th>angle</th><th>raw pressure</th><th>raw size</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <h2>Hydra</h2>
+  <p>Paste into <a href="https://hydra.ojack.xyz" target="_blank">hydra.ojack.xyz</a>.</p>
+  <div class="snippet"><pre><code>await loadScript('http://localhost:8765/touch.js')
+
+osc(() => 5 + touch.x(0) * 60, 0.1, () => touch.y(0) * 2)
+  .rotate(() => touch.angle(0))
+  .modulate(noise(3), () => touch.pressure(0))
+  .out()</code></pre></div>
+
+  <h2>p5.js</h2>
+  <p>Add <code>&lt;script src="http://localhost:8765/touch.js"&gt;&lt;/script&gt;</code> to your <code>index.html</code>, then:</p>
+  <div class="snippet"><pre><code>function setup() { createCanvas(windowWidth, windowHeight) }
+
+function draw() {
+  background(0, 20)
+  for (const f of touch.fingers) {
+    circle(f.x * width, (1 - f.y) * height, 20 + f.pressure * 200)
+  }
+}</code></pre></div>
+
+  <h2>Strudel</h2>
+  <p>Paste into <a href="https://strudel.cc" target="_blank">strudel.cc</a>.</p>
+  <div class="snippet"><pre><code>await import('http://localhost:8765/touch.js')
+
+note("c3 e3 g3 b3").s("sawtooth")
+  .lpf(signal(() => touch.x(0)).range(200, 4000))
+  .gain(signal(() => 0.2 + touch.pressure(0)))</code></pre></div>
+
+  <h2>OSC and MIDI</h2>
+  <p>OSC goes to port 9000. MIDI shows up as an input called “Fingers”. See the README for the full message list.</p>
+</main>
+
+<script src="/touch.js"></script>
+<script>
+  const canvas = document.getElementById('pad')
+  const ctx = canvas.getContext('2d')
+  const rows = document.getElementById('rows')
+  const status = document.getElementById('status')
+  const hint = document.getElementById('hint')
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  const fmt = (v) => v.toFixed(3)
+
+  // Inside the Fingers app window, the page can talk to the app through this channel.
+  const app = window.webkit?.messageHandlers?.fingers
+  if (app) document.body.classList.add('in-app')
+
+  for (const box of document.querySelectorAll('.snippet')) {
+    const button = document.createElement('button')
+    button.textContent = 'Copy'
+    button.onclick = async () => {
+      const text = box.querySelector('code').textContent
+      if (app) app.postMessage({ action: 'copy', text })
+      else await navigator.clipboard.writeText(text)
+      button.textContent = 'Copied'
+      setTimeout(() => (button.textContent = 'Copy'), 1200)
+    }
+    box.append(button)
+  }
+
+  if (app) {
+    const $ = (id) => document.getElementById(id)
+    for (const input of document.querySelectorAll('.switch')) {
+      input.onchange = () => app.postMessage({ action: 'toggle', key: input.dataset.key })
+    }
+    $('perf-button').onclick = () => app.postMessage({ action: 'performance' })
+    $('reconnect').onclick = () => app.postMessage({ action: 'reconnect' })
+
+    // Called by the app whenever a setting changes.
+    window.fingersApp = {
+      setState(s) {
+        for (const key of ['osc', 'oscBroadcast', 'midi', 'web']) $(key).checked = s[key]
+        $('oscBroadcast').disabled = !s.osc
+        $('osc-target').textContent = s.oscTarget
+        $('midi').disabled = !s.midiAvailable
+        $('midi-note').textContent = s.midiAvailable ? 'Input called “Fingers”' : 'Unavailable on this Mac'
+        $('web-note').textContent = s.webError
+          ? `Off: ${s.webError}`
+          : s.browserClients ? `${s.browserClients} page${s.browserClients === 1 ? '' : 's'} connected` : 'Hydra, Strudel, p5…'
+        $('perf').classList.toggle('on', s.performance)
+        $('perf-button').textContent = s.performance ? 'Turn off' : 'Turn on'
+        $('perf-note').innerHTML = s.performance
+          ? `On: press <kbd>${s.performanceShortcut}</kbd> to get the cursor back`
+          : s.accessibility
+            ? `Freeze the cursor while you play · <kbd>${s.performanceShortcut}</kbd>`
+            : `Needs Accessibility permission the first time · <kbd>${s.performanceShortcut}</kbd>`
+        $('trackpads-note').textContent = s.trackpads === 1 ? '1 trackpad found' : s.trackpads ? `${s.trackpads} trackpads found` : 'No trackpad found'
+      },
+    }
+    app.postMessage({ action: 'ready' })
+  }
+
+  function draw() {
+    const dpr = devicePixelRatio
+    const w = canvas.clientWidth, h = canvas.clientHeight
+    if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = h * dpr }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, w, h)
+
+    for (const f of touch.fingers) {
+      const x = f.x * w, y = (1 - f.y) * h, r = 18 + f.size * 40
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.rotate(-f.angle)
+      ctx.beginPath()
+      ctx.ellipse(0, 0, r * 1.2, r, 0, 0, Math.PI * 2)
+      ctx.fillStyle = css('--accent') + '33'
+      ctx.fill()
+      ctx.lineWidth = 2 + f.pressure * 8
+      ctx.strokeStyle = css('--accent')
+      ctx.stroke()
+      ctx.restore()
+      ctx.fillStyle = css('--fg')
+      ctx.font = '600 14px -apple-system, system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(f.slot, x, y)
+    }
+
+    hint.style.display = touch.fingers.length ? 'none' : 'grid'
+    status.className = touch.connected ? 'on' : 'off'
+    status.textContent = touch.connected
+      ? `Connected · ${touch.count()} finger${touch.count() === 1 ? '' : 's'}`
+      : 'Not connected — is the Fingers app running?'
+    rows.innerHTML = touch.fingers.map((f) =>
+      `<tr><td>${f.slot}</td><td>${fmt(f.x)}</td><td>${fmt(f.y)}</td><td>${fmt(f.pressure)}</td>` +
+      `<td>${fmt(f.size)}</td><td>${fmt(f.angle)}</td><td>${fmt(f.rawPressure)}</td><td>${fmt(f.rawSize)}</td></tr>`
+    ).join('')
+
+    requestAnimationFrame(draw)
+  }
+  draw()
+</script>
+</body>
+</html>
