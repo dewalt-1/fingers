@@ -7,7 +7,7 @@
 //   touch.x(0), touch.y(0)        position of finger 0, 0…1 (y is 0 at the bottom). Holds its last value after lifting.
 //   touch.pressure(0)             0…1, drops to 0 when lifted
 //   touch.size(0)                 contact size 0…1, drops to 0 when lifted
-//   touch.angle(0)                radians
+//   touch.angle(0)                radians 0…π; only a flat thumb has one, a fingertip keeps its last angle
 //   touch.down(0)                 1 while the finger is on the pad, else 0
 //   touch.count()                 number of fingers down
 //   touch.fingers                 array of the fingers down right now: {slot, x, y, pressure, size, angle}

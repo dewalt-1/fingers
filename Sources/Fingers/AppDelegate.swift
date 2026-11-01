@@ -17,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let hotKeys = HotKeys()
     private lazy var window = MainWindow { [weak self] message in self?.handle(message) }
     static let windowShortcut = "⌃⌥⌘F"
+    /// The name people see. Code, files, the MIDI port and the bundle ID stay "Fingers".
+    static let displayName = "F ● Ingers"
 
     private var statusItem: NSStatusItem!
     private var trackpads = 0
@@ -168,10 +170,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let main = NSMenu()
 
         let app = NSMenu()
-        app.addItem(withTitle: "About Fingers", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: "About \(displayName)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: "Hide Fingers", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        app.addItem(withTitle: "Quit Fingers", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: "Hide \(displayName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "Quit \(displayName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         // Needed for ⌘C / ⌘A to work inside the web view.
         let edit = NSMenu(title: "Edit")
@@ -195,7 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func updateIcon() {
         let symbol = performance.isOn ? "hand.raised.fill" : "hand.point.up.left"
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Fingers")
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: AppDelegate.displayName)
         image?.isTemplate = true
         statusItem.button?.image = image
         statusItem.button?.title = fingerCount > 0 ? " \(fingerCount)" : ""
@@ -211,7 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             status = "\(fingerCount) finger\(fingerCount == 1 ? "" : "s") down"
         }
         menu.addItem(disabled(status))
-        menu.addItem(item("Show Fingers Window  (\(AppDelegate.windowShortcut))", #selector(showWindow)))
+        menu.addItem(item("Show \(AppDelegate.displayName)  (\(AppDelegate.windowShortcut))", #selector(showWindow)))
         menu.addItem(.separator())
 
         menu.addItem(toggle("OSC → \(osc.destinationDescription)", key: "osc"))
@@ -232,7 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(perf)
         menu.addItem(item("Reconnect Trackpads", #selector(reconnect)))
         menu.addItem(.separator())
-        menu.addItem(item("Quit Fingers", #selector(NSApplication.terminate(_:)), target: NSApp))
+        menu.addItem(item("Quit \(AppDelegate.displayName)", #selector(NSApplication.terminate(_:)), target: NSApp))
     }
 
     private func disabled(_ title: String) -> NSMenuItem {

@@ -32,6 +32,11 @@ enum Calibration {
     static let minSize: Float = 0.15
     static let maxSize: Float = 0.94
 
+    /// A near-round contact (a normal fingertip) has no orientation, and the trackpad reports
+    /// exactly π/2 for it. Only elongated contacts (a flat thumb) report a real angle, 0…π.
+    /// Fingers hold their last real angle through round stretches instead of snapping to π/2.
+    static func isRoundContact(_ angle: Float) -> Bool { abs(angle - .pi / 2) < 0.0005 }
+
     static func pressure(_ raw: Float) -> Float { clamp(raw / maxPressure) }
     static func size(_ raw: Float) -> Float { clamp((raw - minSize) / (maxSize - minSize)) }
     private static func clamp(_ v: Float) -> Float { min(max(v, 0), 1) }
@@ -118,7 +123,7 @@ final class TouchInput {
                 y: c.y,
                 pressure: Calibration.pressure(c.pressure),
                 size: Calibration.size(c.size),
-                angle: c.angle,
+                angle: Calibration.isRoundContact(c.angle) ? (current[key]?.angle ?? c.angle) : c.angle,
                 majorAxis: c.majorAxis,
                 minorAxis: c.minorAxis,
                 rawPressure: c.pressure,

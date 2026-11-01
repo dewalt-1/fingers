@@ -47,12 +47,27 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 960, height: 760),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
-        window.title = "Fingers"
+        window.title = AppDelegate.displayName
         window.minSize = NSSize(width: 520, height: 420)
-        window.contentView = webView
+
+        // Slightly see-through: a frosted backdrop behind a transparent page.
+        // The page reaches up under the title bar, which is drawn transparent over it.
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden  // the page shows its own heading
+        // Light or dark follows the system; the page's monochrome palette follows the same setting.
+        let backdrop = NSVisualEffectView()
+        backdrop.material = .popover
+        backdrop.blendingMode = .behindWindow
+        backdrop.state = .active
+        webView.autoresizingMask = [.width, .height]
+        backdrop.addSubview(webView)
+        window.contentView = backdrop
+        webView.frame = backdrop.bounds
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.setFrameAutosaveName("FingersMain")
