@@ -4,6 +4,17 @@ Play your Mac's trackpad like an instrument. F ● Ingers (Fingers for short: th
 
 No terminal, no Node, no certificates. Download, open, play.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark.png">
+  <img src="docs/images/window-light.png" alt="The F ● Ingers window: output switches at the top and three fingers drawn as ASCII circles below.">
+</picture>
+
+## Requirements
+
+- macOS 13 or later, on Apple Silicon or Intel
+- A built-in trackpad or a Magic Trackpad
+- For browser tools: Chrome or Firefox (Safari is untested)
+
 ## Install
 
 1. Download `Fingers.zip` from the releases page and unzip it.
@@ -12,6 +23,12 @@ No terminal, no Node, no certificates. Download, open, play.
 3. The Fingers window opens. It shows your fingers live and has switches for each output, Performance Mode, and copyable snippets for each tool.
 
 Close the window and Fingers keeps running in the menu bar (hand icon). Bring the window back with **⌃⌥⌘F**, by clicking the Dock icon, or by opening Fingers.app again. On MacBooks with a camera notch and a full menu bar, macOS may hide the menu-bar icon; everything still works through the window. The same view is also available in any browser at `http://localhost:8765`.
+
+### Reading the view
+
+![Three fingers drawn in ASCII: each is a ring of ○ filled with f, F and ●, with its number in the middle.](docs/images/ascii-pad.png)
+
+Each finger is a ring of `○`, filled with `f`, then `F`, then `●` as you press harder, and it grows with the size of the contact. The number in the middle is the finger's slot, the same number you use in code (`touch.x(0)`, `/multitouch/slot/0`, CC 20…). The line through it shows the angle. Moving fingers leave a fading trail.
 
 ## Use it with…
 
@@ -71,7 +88,7 @@ Finger numbers are stable: the first finger down is `0`, the next is `1`, and a 
 
 ### SuperCollider, TouchDesigner, Max, Pd, Resolume… (OSC)
 
-Fingers sends OSC to `127.0.0.1:9000`. Choose **Send OSC to the local network** in the menu to reach other computers.
+Fingers sends OSC to `127.0.0.1:9000`. Switch on **OSC to local network** in the window to reach other computers.
 
 | Address | Arguments |
 |---|---|
@@ -106,6 +123,24 @@ It needs **Accessibility** permission the first time (System Settings → Privac
 
 Tip: system gestures like three-finger swipes between desktops are handled by macOS before any app sees them. Turn them off in **System Settings → Trackpad → More Gestures** if they get in the way while you play.
 
+## Troubleshooting
+
+**A browser page says it can't connect.** Chrome asks once per site to let it reach apps on your Mac; if you clicked Block, allow it again from the site settings (the icon left of the address). Also check that **Browser pages** is on in the window.
+
+**My OSC tool receives nothing.** It has to listen on port 9000. If another program already uses that port, the tool can't open it.
+
+**Angle stays at 1.571.** That's normal for fingertips. The trackpad only measures an angle when the contact is stretched, so lay a thumb flat and rotate it.
+
+**The cursor still moves in Performance Mode.** Fingers needs Accessibility permission. After updating Fingers, macOS may ask for it again.
+
+**I can't see the menu-bar icon.** On MacBooks with a camera notch, a full menu bar hides new icons behind the notch. Use the window (⌃⌥⌘F), or turn off some items in System Settings → Menu Bar.
+
+**"Port 8765 is busy".** Another copy of Fingers is probably running. Quit it and open Fingers again.
+
+## Privacy
+
+Everything stays on your Mac. The browser connection only listens on `localhost`, and OSC goes to `127.0.0.1` unless you switch on **OSC to local network**. Fingers collects nothing and sends nothing anywhere else.
+
 ## Build from source
 
 Needs Xcode or just the Command Line Tools (`xcode-select --install`).
@@ -126,6 +161,8 @@ xcrun notarytool submit dist/Fingers.zip --keychain-profile <profile> --wait
 ## How it works
 
 Fingers reads raw trackpad data from macOS's private `MultitouchSupport` framework, gives each finger a stable slot number, and fans every frame out to three outputs: OSC over UDP, a virtual CoreMIDI source, and a small WebSocket server on `localhost:8765` that also serves `touch.js` and the live view. The app window shows that same live view in an embedded WebKit view, with a message channel back to the app for its switches. Everything is plain Swift and C with no third-party dependencies. See [docs/how-fingers-works.html](docs/how-fingers-works.html) for a walkthrough with diagrams.
+
+`MultitouchSupport` is private and undocumented, so a future macOS update could change it. The memory layout Fingers reads comes from years of community reverse-engineering, in particular [OpenMultitouchSupport](https://github.com/Kyome22/OpenMultitouchSupport) by Takuto Nakamura.
 
 ## License
 
