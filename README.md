@@ -1,6 +1,6 @@
-# Fingers
+# F ● Ingers
 
-Play your Mac's trackpad like an instrument. Fingers is a menu-bar app that sends every finger's position, pressure and size to your live coding and performance tools over **OSC**, **MIDI**, and a **browser** connection, all at once.
+Play your Mac's trackpad like an instrument. F ● Ingers (Fingers for short: the app file, MIDI port and code all use that) is a Mac app that sends every finger's position, pressure and size to your live coding and performance tools over **OSC**, **MIDI**, and a **browser** connection, all at once.
 
 No terminal, no Node, no certificates. Download, open, play.
 
@@ -61,7 +61,7 @@ function draw() {
 |---|---|
 | `touch.x(n)`, `touch.y(n)` | position of finger *n*, 0–1 (y is 0 at the bottom). Keeps its last value after you lift. |
 | `touch.pressure(n)`, `touch.size(n)` | 0–1, drops to 0 when you lift |
-| `touch.angle(n)` | finger angle in radians |
+| `touch.angle(n)` | contact angle in radians, 0–π. The trackpad only measures it for elongated contacts, so lay a thumb flat and rotate it; a round fingertip keeps the last angle. |
 | `touch.down(n)` | 1 while finger *n* is on the pad |
 | `touch.count()` | how many fingers are down |
 | `touch.fingers` | the fingers down right now: `{slot, x, y, pressure, size, angle}` |

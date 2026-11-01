@@ -106,8 +106,8 @@
 
 <main class="page">
   <header class="prose" style="max-width:none">
-    <div class="eyebrow">Fingers · code walkthrough</div>
-    <h1>How Fingers works</h1>
+    <div class="eyebrow">F ● Ingers · code walkthrough</div>
+    <h1>How F ● Ingers works</h1>
     <p class="lede">Fingers is a Mac app that reads raw trackpad data and sends it to live coding tools over OSC, MIDI and a browser connection. It has a window showing your fingers live, and keeps running in the menu bar when the window is closed. This page explains how the code is organised, how data moves through it, and why it was built this way. You don't need to know Swift to follow it.</p>
     <nav class="toc" aria-label="Sections">
       <a href="#before-after">Old vs new</a>
@@ -484,6 +484,7 @@ private func claimSlot(for key: Key) -> Int? {
       <figcaption>The orange wire is why switching off "Browser pages" doesn't blank the window. The server tells its own page apart from other sites by the page's origin, and only gates the others.</figcaption>
     </figure>
     <div class="prose">
+      <p><strong>Frosted glass and ASCII.</strong> The window is slightly see-through: an <code>NSVisualEffectView</code> blurs whatever is behind it, and the page makes its own backgrounds transparent when it detects the app. The look is monochrome, in the spirit of are.na: black, white and greys, plain Arial, almost no lines. Fingers are drawn as ASCII art in the app's own alphabet. Each finger gets a ring of <code>○</code> as its outline, filled with <code>f</code>, then <code>F</code>, then <code>●</code> as you press harder. Its slot number sits in the middle, with a <code>- / | \</code> tick for the angle. The grid fades a little every frame, so moving fingers leave trails of <code>f</code>. It's plain text redrawn about 60 times a second, in <code>renderAscii()</code> in <code>index.html</code>.</p>
       <p><strong>Dock icon on demand.</strong> The app starts as a menu-bar-only app. When the window opens, <code>MainWindow</code> switches it to a regular app (<code>setActivationPolicy(.regular)</code>), so it gets a Dock icon, ⌘-Tab and the top menus. Closing the window switches it back, and the app keeps running and sending. The top menus include an Edit menu because, in a Mac app, ⌘C only works if a menu item for Copy exists.</p>
       <p><strong>Links leave the window.</strong> Clicking "hydra.ojack.xyz" in the window opens your normal browser instead of loading Hydra inside Fingers. That's handled by the navigation delegate in <code>MainWindow.swift</code>.</p>
     </div>
@@ -622,7 +623,8 @@ private func claimSlot(for key: Key) -> Int? {
       <li><span class="pill ok">Works</span><span>The “Fingers” MIDI port appears and sends notes and CCs.</span></li>
       <li><span class="pill ok">Works</span><span>The test page connects and draws fingers. Hydra (<code>loadScript</code>) and Strudel (<code>import</code>) load <code>touch.js</code> and connect in Chrome once local network access is allowed.</span></li>
       <li><span class="pill ok">Works</span><span>The window opens at launch with the Dock icon, and its page connects to the app. The switch layout was checked at the window's default size.</span></li>
-      <li><span class="pill todo">To check</span><span>Clicking the switches inside the real window. The message channel to the app hasn't been exercised by hand yet.</span></li>
+      <li><span class="pill ok">Works</span><span>Clicking the switches inside the window. The menu stays in sync, and MIDI stops within a second of switching it off.</span></li>
+      <li><span class="pill ok">Works</span><span>Angle with a flat thumb: after the fix, 48% of frames carried a real angle across 0.06–3.0. A round fingertip still reads exactly π/2, because the hardware only measures angle for elongated contacts. Each finger holds its last real angle.</span></li>
       <li><span class="pill todo">To check</span><span>The Chrome permission prompt itself, in a normal Chrome window. Headless testing could only switch the check off.</span></li>
       <li><span class="pill todo">To check</span><span>Safari and Firefox connecting to localhost from https pages.</span></li>
       <li><span class="pill todo">To check</span><span>Performance mode, which needs a human to grant Accessibility and press ⌃⌥⌘T.</span></li>
