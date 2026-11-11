@@ -5,20 +5,20 @@ import WebKit
 /// embedded WebKit view instead of a browser tab. The page connects to WebServer like any
 /// other page; in here it also gets a message channel to the app for its controls.
 ///
-///   page ── postMessage({action: …}) ──▶ onMessage        (toggle outputs, performance mode, copy)
-///   page ◀── fingersApp.setState({…}) ── setState(_:)     (current switches, so the page can draw them)
+///   page ── postMessage({action: …}) ──▶ onCommand        (decoded into a Command: toggle, performance, copy…)
+///   page ◀── fingersApp.setState({…}) ── setState(_:)     (an AppState as JSON, so the page can draw its switches)
 ///
 /// While the window is open the app shows a Dock icon and menus; closing it returns to menu-bar only.
 final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
     private var window: NSWindow?
     private var webView: WKWebView?
-    private let onMessage: ([String: Any]) -> Void
+    private let onCommand: (Command) -> Void
     /// Why the page can't be shown (e.g. "port 8765 is busy"); the window shows this instead.
     private var problem: String?
     private var loadAttempts = 0
 
-    init(onMessage: @escaping ([String: Any]) -> Void) {
-        self.onMessage = onMessage
+    init(onCommand: @escaping (Command) -> Void) {
+        self.onCommand = onCommand
     }
 
     /// Replaces the page with a plain explanation when the app's server can't serve it.
@@ -37,16 +37,15 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     }
 
     /// Sends the app's current state to the page, e.g. {"osc": true, "performance": false, …}.
-    func setState(_ state: [String: Any]) {
-        guard let webView,
-              let data = try? JSONSerialization.data(withJSONObject: state),
-              let json = String(data: data, encoding: .utf8) else { return }
+    func setState(_ state: AppState) {
+        guard let webView, let data = try? JSONEncoder().encode(state) else { return }
+        let json = String(decoding: data, as: UTF8.self)
         webView.evaluateJavaScript("window.fingersApp && window.fingersApp.setState(\(json))")
     }
 
     private func build() {
         let config = WKWebViewConfiguration()
-        config.userContentController.add(MessageProxy(onMessage), name: "fingers")
+        config.userContentController.add(MessageProxy(onCommand), name: "fingers")
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
@@ -168,13 +167,20 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     }
 }
 
+/// Receives the page's messages and turns them into Commands.
+///
 /// WebKit keeps a strong reference to its message handler; this proxy stops that
 /// reference from keeping the window alive after it closes.
 private final class MessageProxy: NSObject, WKScriptMessageHandler {
-    private let handle: ([String: Any]) -> Void
-    init(_ handle: @escaping ([String: Any]) -> Void) { self.handle = handle }
+    private let onCommand: (Command) -> Void
+    init(_ onCommand: @escaping (Command) -> Void) { self.onCommand = onCommand }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        if let body = message.body as? [String: Any] { handle(body) }
+        if let body = message.body as? [String: Any], let command = Command(pageMessage: body) {
+            onCommand(command)
+        } else {
+            // A mistyped action or setting name in index.html ends up here instead of failing silently.
+            NSLog("Fingers: the window's page sent a message the app doesn't know: %@", String(describing: message.body))
+        }
     }
 }

@@ -42,16 +42,35 @@ enum Calibration {
     private static func clamp(_ v: Float) -> Float { min(max(v, 0), 1) }
 }
 
+extension MTContact {
+    /// Whether these numbers could have come from a real finger. The trackpad data is read through
+    /// a private, reverse-engineered layout (see CMultitouch.c); if a macOS update changes it, the
+    /// values turn to garbage, and garbage shows up here first: a state that isn't 0…7, a position
+    /// far off the pad, or a value that isn't a number at all.
+    var isPlausible: Bool {
+        let onPad: ClosedRange<Float> = -0.5...1.5
+        return (0...7).contains(state) && onPad.contains(x) && onPad.contains(y)
+            && [pressure, size, angle, majorAxis, minorAxis].allSatisfy { $0.isFinite && abs($0) < 100_000 }
+    }
+}
+
 /// Reads every attached trackpad and turns contacts into slot-stable frames.
 final class TouchInput {
+    /// The most fingers tracked at once. touch.js has the same number (`SLOTS`).
     static let maxSlots = 10
+    /// How many unreadable frames in a row (about a third of a second) before saying so.
+    static let badFramesBeforeProblem = 30
+    static let unreadableProblem = "can't read its data (a macOS update may have changed the format)"
 
     /// Called on `queue` for every frame that has fingers or releases.
     var onFrame: ((TouchFrame) -> Void)?
+    /// Called on the main thread when the trackpad's data stops making sense, with words for the
+    /// window and menu, and again with nil once it reads properly.
+    var onProblem: ((String?) -> Void)?
     /// Called on the main thread when a trackpad is plugged in or removed, so the app can rescan.
     var onDevicesChanged: (() -> Void)? {
         didSet {
-            TouchInput.active = self
+            makeActive()
             mt_watch_devices { TouchInput.active?.onDevicesChanged?() }
         }
     }
@@ -59,15 +78,23 @@ final class TouchInput {
 
     private struct Key: Hashable { let device: Int; let id: Int32 }
 
+    // Everything below belongs to `queue`.
     private var slotFor: [Key: Int] = [:]
     private var current: [Key: Finger] = [:]
+    private var badFrames = 0
 
-    // The C callback can't capture context, so it reaches the live instance through this.
-    fileprivate static weak var active: TouchInput?
+    // The C callbacks can't capture context, so they reach the live instance through this.
+    // It's written once, on the main thread, before any trackpad starts; the trackpad's own
+    // thread only ever reads it.
+    private static weak var active: TouchInput?
+
+    private func makeActive() {
+        if TouchInput.active !== self { TouchInput.active = self }
+    }
 
     @discardableResult
     func start() -> Int {
-        TouchInput.active = self
+        makeActive()
         return Int(mt_start { contacts, count, timestamp, device in
             guard let input = TouchInput.active, let contacts else { return }
             let copy = Array(UnsafeBufferPointer(start: contacts, count: Int(count)))
@@ -90,7 +117,10 @@ final class TouchInput {
     /// are released, because their device won't report them lifting.
     func stopDevices() {
         mt_stop()
-        queue.async { self.releaseAll() }
+        queue.async {
+            self.releaseAll()
+            self.setReadable()
+        }
     }
 
     private func releaseAll() {
@@ -100,26 +130,51 @@ final class TouchInput {
         if !released.isEmpty { onFrame?(TouchFrame(timestamp: 0, fingers: [], released: released)) }
     }
 
-    private func handle(_ contacts: [MTContact], timestamp: Double, device: Int) {
+    /// Garbage is never passed on. After enough of it in a row, the fingers that were down are
+    /// lifted (nothing readable will report them lifting) and the app is told.
+    private func dropUnreadableFrame() {
+        badFrames += 1
+        guard badFrames == TouchInput.badFramesBeforeProblem else { return }
+        releaseAll()
+        DispatchQueue.main.async { self.onProblem?(TouchInput.unreadableProblem) }
+    }
+
+    private func setReadable() {
+        let hadProblem = badFrames >= TouchInput.badFramesBeforeProblem
+        badFrames = 0
+        if hadProblem { DispatchQueue.main.async { self.onProblem?(nil) } }
+    }
+
+    /// Turns one trackpad's contacts into a frame: gives new fingers a slot, updates the ones
+    /// still down, and reports the ones that lifted. Runs on `queue`.
+    func handle(_ contacts: [MTContact], timestamp: Double, device: Int) {
+        guard contacts.allSatisfy(\.isPlausible) else {
+            dropUnreadableFrame()
+            return
+        }
+        if badFrames > 0 { setReadable() }
+
         var seen = Set<Key>()
 
-        for c in contacts where (3...5).contains(c.state) {
-            let key = Key(device: device, id: c.identifier)
+        // "Down" means states 3…5 (touching); the others are a finger hovering, arriving or leaving.
+        for contact in contacts where (3...5).contains(contact.state) {
+            let key = Key(device: device, id: contact.identifier)
             guard let slot = slotFor[key] ?? claimSlot(for: key) else { continue }
             seen.insert(key)
+            let heldAngle = current[key]?.angle ?? contact.angle
             current[key] = Finger(
                 slot: slot,
-                id: Int(c.identifier),
-                x: c.x,
-                y: c.y,
-                pressure: Calibration.pressure(c.pressure),
-                size: Calibration.size(c.size),
-                angle: Calibration.isRoundContact(c.angle) ? (current[key]?.angle ?? c.angle) : c.angle,
-                majorAxis: c.majorAxis,
-                minorAxis: c.minorAxis,
-                rawPressure: c.pressure,
-                rawSize: c.size,
-                state: Int(c.state)
+                id: Int(contact.identifier),
+                x: contact.x,
+                y: contact.y,
+                pressure: Calibration.pressure(contact.pressure),
+                size: Calibration.size(contact.size),
+                angle: Calibration.isRoundContact(contact.angle) ? heldAngle : contact.angle,
+                majorAxis: contact.majorAxis,
+                minorAxis: contact.minorAxis,
+                rawPressure: contact.pressure,
+                rawSize: contact.size,
+                state: Int(contact.state)
             )
         }
 

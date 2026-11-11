@@ -10,6 +10,12 @@ import Foundation
 final class MIDIOutput {
     static let midiSlots = 5
 
+    /// The four values each finger sends, in the order of their CC numbers.
+    private enum Value: UInt8 { case x, y, pressure, size }
+    private static let countCC: UInt8 = 19
+    private static func cc(_ value: Value, slot: Int) -> UInt8 { 20 + UInt8(slot) * 4 + value.rawValue }
+    private static func note(slot: Int) -> UInt8 { 60 + UInt8(slot) }
+
     private var client = MIDIClientRef()
     private var source = MIDIEndpointRef()
     private var lastCC: [UInt8: UInt8] = [:]
@@ -40,20 +46,19 @@ final class MIDIOutput {
 
         for f in frame.fingers where f.slot < MIDIOutput.midiSlots {
             if down.insert(f.slot).inserted {
-                words.append(Self.word(0x90, 60 + UInt8(f.slot), 100))
+                words.append(Self.word(0x90, Self.note(slot: f.slot), 100))  // note on
             }
-            let base = 20 + UInt8(f.slot) * 4
-            cc(base, f.x, into: &words)
-            cc(base + 1, f.y, into: &words)
-            cc(base + 2, f.pressure, into: &words)
-            cc(base + 3, f.size, into: &words)
+            cc(Self.cc(.x, slot: f.slot), f.x, into: &words)
+            cc(Self.cc(.y, slot: f.slot), f.y, into: &words)
+            cc(Self.cc(.pressure, slot: f.slot), f.pressure, into: &words)
+            cc(Self.cc(.size, slot: f.slot), f.size, into: &words)
         }
         for slot in frame.released where down.remove(slot) != nil {
-            words.append(Self.word(0x80, 60 + UInt8(slot), 0))
-            cc(20 + UInt8(slot) * 4 + 2, 0, into: &words)
-            cc(20 + UInt8(slot) * 4 + 3, 0, into: &words)
+            words.append(Self.word(0x80, Self.note(slot: slot), 0))          // note off
+            cc(Self.cc(.pressure, slot: slot), 0, into: &words)
+            cc(Self.cc(.size, slot: slot), 0, into: &words)
         }
-        cc(19, raw: UInt8(min(frame.fingers.count, 127)), into: &words)
+        cc(Self.countCC, raw: UInt8(min(frame.fingers.count, 127)), into: &words)
 
         guard !words.isEmpty else { return }
         var list = MIDIEventList()

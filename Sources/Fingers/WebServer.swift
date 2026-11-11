@@ -191,9 +191,10 @@ final class WebServer {
 
     /// Compact JSON: {"t":time,"f":[{"s":slot,"x":…,"y":…,"p":pressure,"z":size,"a":angle,"rp":raw pressure,"rz":raw size}],"r":[released slots]}
     static func json(for frame: TouchFrame) -> String {
-        func n(_ v: Float) -> String { String(format: "%.4f", v) }
-        let fingers = frame.fingers.map {
-            "{\"s\":\($0.slot),\"x\":\(n($0.x)),\"y\":\(n($0.y)),\"p\":\(n($0.pressure)),\"z\":\(n($0.size)),\"a\":\(n($0.angle)),\"rp\":\(n($0.rawPressure)),\"rz\":\(n($0.rawSize))}"
+        func number(_ value: Float) -> String { String(format: "%.4f", value) }
+        let fingers = frame.fingers.map { f in
+            "{\"s\":\(f.slot),\"x\":\(number(f.x)),\"y\":\(number(f.y)),\"p\":\(number(f.pressure)),\"z\":\(number(f.size))"
+                + ",\"a\":\(number(f.angle)),\"rp\":\(number(f.rawPressure)),\"rz\":\(number(f.rawSize))}"
         }
         let released = frame.released.map(String.init).joined(separator: ",")
         return "{\"t\":\(String(format: "%.4f", frame.timestamp)),\"f\":[\(fingers.joined(separator: ","))],\"r\":[\(released)]}"
@@ -206,6 +207,20 @@ final class WebServer {
         }
         let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Web/\(name)")
         return (try? Data(contentsOf: source)) ?? Data("Missing \(name)".utf8)
+    }
+
+    /// The Hydra example shown in the page, for the menu's "Copy Hydra Snippet". It's read out of
+    /// index.html (the <code id="hydra-snippet"> element), so there is only one copy to keep right.
+    static func hydraSnippet() -> String {
+        let page = String(decoding: resource("index.html"), as: UTF8.self)
+        guard let start = page.range(of: "<code id=\"hydra-snippet\">"),
+              let end = page.range(of: "</code>", range: start.upperBound..<page.endIndex) else {
+            return "await loadScript('http://localhost:\(port)/touch.js')"
+        }
+        return page[start.upperBound..<end.lowerBound]
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&amp;", with: "&")
     }
 }
 
@@ -234,44 +249,47 @@ enum WebSocketFrame {
     static func text(_ s: String) -> Data { make(opcode: 0x1, payload: Data(s.utf8)) }
 
     static func make(opcode: UInt8, payload: Data) -> Data {
-        var d = Data([0x80 | opcode])
-        let n = payload.count
-        if n < 126 {
-            d.append(UInt8(n))
-        } else if n < 65_536 {
-            d.append(126)
-            d.append(contentsOf: [UInt8(n >> 8), UInt8(n & 0xFF)])
+        var frame = Data([0x80 | opcode])  // 0x80 = "this is the whole message"
+        let length = payload.count
+        if length < 126 {
+            frame.append(UInt8(length))
+        } else if length < 65_536 {
+            frame.append(126)
+            frame.append(contentsOf: [UInt8(length >> 8), UInt8(length & 0xFF)])
         } else {
-            d.append(127)
-            d.append(contentsOf: (0..<8).reversed().map { UInt8((n >> ($0 * 8)) & 0xFF) })
+            frame.append(127)
+            frame.append(contentsOf: (0..<8).reversed().map { UInt8((length >> ($0 * 8)) & 0xFF) })
         }
-        d.append(payload)
-        return d
+        frame.append(payload)
+        return frame
     }
 
     /// Returns (opcode, unmasked payload, bytes consumed), or nil if the frame isn't complete yet.
     static func parse(_ data: Data) -> (UInt8, Data, Int)? {
-        let b = [UInt8](data.prefix(14))
-        guard b.count >= 2 else { return nil }
-        let opcode = b[0] & 0x0F
-        let masked = b[1] & 0x80 != 0
-        var length = Int(b[1] & 0x7F)
+        let header = [UInt8](data.prefix(14))
+        guard header.count >= 2 else { return nil }
+        let opcode = header[0] & 0x0F
+        let masked = header[1] & 0x80 != 0
+        var length = Int(header[1] & 0x7F)
         var offset = 2
         if length == 126 {
-            guard b.count >= 4 else { return nil }
-            length = Int(b[2]) << 8 | Int(b[3])
+            guard header.count >= 4 else { return nil }
+            length = Int(header[2]) << 8 | Int(header[3])
             offset = 4
         } else if length == 127 {
-            guard b.count >= 10 else { return nil }
-            length = (2..<10).reduce(0) { $0 << 8 | Int(b[$1]) }
+            guard header.count >= 10 else { return nil }
+            length = (2..<10).reduce(0) { $0 << 8 | Int(header[$1]) }
             offset = 10
         }
         var mask: [UInt8] = []
         if masked {
-            guard b.count >= offset + 4 else { return nil }
-            mask = Array(b[offset..<offset + 4])
+            guard header.count >= offset + 4 else { return nil }
+            mask = Array(header[offset..<offset + 4])
             offset += 4
         }
+        // Browsers only ever send this server tiny frames. Anything huge is treated as a
+        // request to close, rather than waited for.
+        guard length >= 0, length <= 1_000_000 else { return (0x8, Data(), data.count) }
         guard data.count >= offset + length else { return nil }
         let start = data.startIndex + offset
         var payload = [UInt8](data[start..<start + length])

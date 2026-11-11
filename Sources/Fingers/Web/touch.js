@@ -18,8 +18,8 @@
 // Running this script again (live coding!) replaces the old connection instead of adding another.
 
 (() => {
-  const URL = 'ws://localhost:8765'
-  const SLOTS = 10
+  const SOCKET_URL = 'ws://localhost:8765'
+  const SLOTS = 10   // the most fingers the app tracks (TouchInput.maxSlots)
 
   if (globalThis.touch && globalThis.touch._close) globalThis.touch._close()
 
@@ -54,13 +54,18 @@
   }
 
   function apply(msg) {
-    for (const f of msg.f) {
+    // The message uses short names to stay small: s slot, p pressure, z size, a angle,
+    // rp / rz raw pressure and size, and r the slots that just lifted.
+    const down = msg.f.filter((f) => slots[f.s])
+    for (const f of down) {
       Object.assign(slots[f.s], {
         x: f.x, y: f.y, pressure: f.p, size: f.z, angle: f.a, down: 1, rawPressure: f.rp, rawSize: f.rz,
       })
     }
-    for (const s of msg.r) Object.assign(slots[s], { pressure: 0, size: 0, down: 0 })
-    touch.fingers = msg.f.map((f) => slots[f.s])
+    for (const slot of msg.r) {
+      if (slots[slot]) Object.assign(slots[slot], { pressure: 0, size: 0, down: 0 })
+    }
+    touch.fingers = down.map((f) => slots[f.s])
     for (const fn of listeners) {
       try { fn(touch.fingers) } catch (e) { console.error('touch.onFrame:', e) }
     }
@@ -68,14 +73,14 @@
 
   function connect() {
     if (closed) return
-    socket = new WebSocket(URL)
+    socket = new WebSocket(SOCKET_URL)
     socket.onopen = () => { touch.connected = true; console.log('[touch] connected to Fingers') }
     socket.onmessage = (e) => apply(JSON.parse(e.data))
     socket.onclose = () => {
       if (touch.connected) console.log('[touch] lost connection to Fingers, retrying…')
       touch.connected = false
       // Nothing will report these fingers lifting now, so lift them here (position holds, as usual).
-      for (const s of slots) Object.assign(s, { pressure: 0, size: 0, down: 0 })
+      for (const slot of slots) Object.assign(slot, { pressure: 0, size: 0, down: 0 })
       touch.fingers = []
       if (!closed) retry = setTimeout(connect, 1000)
     }
