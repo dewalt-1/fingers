@@ -48,13 +48,19 @@ final class TouchInput {
 
     /// Called on `queue` for every frame that has fingers or releases.
     var onFrame: ((TouchFrame) -> Void)?
+    /// Called on the main thread when a trackpad is plugged in or removed, so the app can rescan.
+    var onDevicesChanged: (() -> Void)? {
+        didSet {
+            TouchInput.active = self
+            mt_watch_devices { TouchInput.active?.onDevicesChanged?() }
+        }
+    }
     let queue = DispatchQueue(label: "fingers.touch")
 
     private struct Key: Hashable { let device: Int; let id: Int32 }
 
     private var slotFor: [Key: Int] = [:]
     private var current: [Key: Finger] = [:]
-    private var demoTimer: DispatchSourceTimer?
 
     // The C callback can't capture context, so it reaches the live instance through this.
     fileprivate static weak var active: TouchInput?
@@ -71,42 +77,27 @@ final class TouchInput {
 
     func stop() {
         mt_stop()
-        demoTimer?.cancel()
-        demoTimer = nil
     }
 
     /// Re-scans trackpads, e.g. after wake or when a Magic Trackpad is connected.
     @discardableResult
     func restartDevices() -> Int {
-        mt_stop()
+        stopDevices()
         return start()
     }
 
-    /// Two synthetic fingers circling, for testing outputs without touching the trackpad.
-    func startDemo() {
-        let timer = DispatchSource.makeTimerSource(queue: queue)
-        let start = Date()
-        timer.schedule(deadline: .now(), repeating: 1.0 / 60)
-        timer.setEventHandler { [weak self] in
-            let t = Float(Date().timeIntervalSince(start))
-            func contact(_ id: Int32, _ phase: Float) -> MTContact {
-                var c = MTContact()
-                c.identifier = id
-                c.state = 4
-                c.x = 0.5 + 0.35 * cos(t + phase)
-                c.y = 0.5 + 0.35 * sin(t * 1.3 + phase)
-                c.pressure = Calibration.maxPressure * (0.5 + 0.5 * sin(t * 2 + phase))
-                c.size = (Calibration.minSize + Calibration.maxSize) / 2
-                c.angle = t.truncatingRemainder(dividingBy: 2 * .pi) - .pi
-                return c
-            }
-            // Second finger lifts and lands every few seconds to exercise slot release.
-            var contacts = [contact(1, 0)]
-            if Int(t / 3) % 2 == 0 { contacts.append(contact(2, .pi)) }
-            self?.handle(contacts, timestamp: Double(t), device: -1)
-        }
-        timer.resume()
-        demoTimer = timer
+    /// Stops the trackpads (before sleep, or before re-scanning). Any fingers that were down
+    /// are released, because their device won't report them lifting.
+    func stopDevices() {
+        mt_stop()
+        queue.async { self.releaseAll() }
+    }
+
+    private func releaseAll() {
+        let released = slotFor.values.sorted()
+        slotFor.removeAll()
+        current.removeAll()
+        if !released.isEmpty { onFrame?(TouchFrame(timestamp: 0, fingers: [], released: released)) }
     }
 
     private func handle(_ contacts: [MTContact], timestamp: Double, device: Int) {

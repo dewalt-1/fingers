@@ -8,15 +8,18 @@ final class HotKeys {
     private var handlerInstalled = false
 
     /// `key` is a virtual key code such as kVK_ANSI_T. All shortcuts use ⌃⌥⌘.
-    func register(_ key: Int, action: @escaping () -> Void) {
+    /// Returns false when macOS refused the shortcut, so callers that depend on it can tell.
+    @discardableResult
+    func register(_ key: Int, action: @escaping () -> Void) -> Bool {
         installHandler()
         let id = UInt32(actions.count + 1)
         actions[id] = action
         var ref: EventHotKeyRef?
         let hotKeyID = EventHotKeyID(signature: OSType(0x4649_4E47), id: id)  // "FING"
-        RegisterEventHotKey(UInt32(key), UInt32(cmdKey | optionKey | controlKey),
-                            hotKeyID, GetApplicationEventTarget(), 0, &ref)
+        let status = RegisterEventHotKey(UInt32(key), UInt32(cmdKey | optionKey | controlKey),
+                                         hotKeyID, GetApplicationEventTarget(), 0, &ref)
         refs.append(ref)
+        return status == noErr
     }
 
     private func installHandler() {

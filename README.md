@@ -13,7 +13,7 @@ No terminal, no Node, no certificates. Download, open, play.
 
 - macOS 13 or later, on Apple Silicon or Intel
 - A built-in trackpad or a Magic Trackpad
-- For browser tools: Chrome or Firefox (Safari is untested)
+- For browser tools: Chrome (Firefox and Safari are untested)
 
 ## Install
 
@@ -92,10 +92,10 @@ Fingers sends OSC to `127.0.0.1:9000`. Switch on **OSC to local network** in the
 
 | Address | Arguments |
 |---|---|
-| `/multitouch/slot/<n>` | `down, x, y, pressure, size`. Sent every frame while down; once with `down = 0` on lift. |
+| `/multitouch/slot/<n>` | `down, x, y, pressure, size`. Sent every frame while down; once with `down = 0` on lift, keeping the last position. |
 | `/multitouch/count` | `count` |
 | `/multitouch/frame` | `timestamp, count` |
-| `/multitouch/finger/<id>` | `x, y, pressure, majorAxis, minorAxis, angle, state` (same as the old MultitouchOSC) |
+| `/multitouch/finger/<id>` | `x, y, pressure, majorAxis, minorAxis, angle, state` (the old MultitouchOSC layout; pressure is 0–1) |
 
 ```supercollider
 OSCdef(\finger0, { |msg| msg.postln }, '/multitouch/slot/0');
@@ -117,7 +117,7 @@ CC 19 is the number of fingers down. Notes play when a finger lands and stop whe
 
 ## Performance Mode (⌃⌥⌘T)
 
-Normally your fingers also move the cursor and click into your code editor. In Performance Mode the cursor freezes and trackpad clicks, scrolls and gestures are blocked, while touch data keeps flowing and the keyboard keeps working. Press **⌃⌥⌘T** again to get the cursor back. The menu-bar icon shows a raised hand while it's on.
+Normally your fingers also move the cursor and click into your code editor. In Performance Mode the cursor freezes and trackpad clicks, scrolls and gestures are blocked, while touch data keeps flowing and the keyboard keeps working. Press **⌃⌥⌘T** again to get the cursor back. Fingers only switches the mode on when it's sure that shortcut will work. The menu-bar icon shows a raised hand while it's on.
 
 It needs **Accessibility** permission the first time (System Settings → Privacy & Security → Accessibility).
 
@@ -135,7 +135,7 @@ Tip: system gestures like three-finger swipes between desktops are handled by ma
 
 **I can't see the menu-bar icon.** On MacBooks with a camera notch, a full menu bar hides new icons behind the notch. Use the window (⌃⌥⌘F), or turn off some items in System Settings → Menu Bar.
 
-**"Port 8765 is busy".** Another copy of Fingers is probably running. Quit it and open Fingers again.
+**"Port 8765 is busy".** Another program is using that port. Opening Fingers twice is fine: the second copy just brings up the first one's window.
 
 ## Privacy
 
@@ -148,7 +148,6 @@ Needs Xcode or just the Command Line Tools (`xcode-select --install`).
 ```bash
 ./scripts/build-app.sh          # → dist/Fingers.app and dist/Fingers.zip (Apple Silicon + Intel)
 swift run Fingers               # run without bundling
-swift run Fingers --demo        # two synthetic fingers circling, for testing without touching
 ```
 
 To sign for distribution without the macOS warning, set `SIGN_IDENTITY` to your Developer ID and notarize the zip:

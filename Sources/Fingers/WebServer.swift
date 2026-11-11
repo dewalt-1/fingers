@@ -24,6 +24,8 @@ final class WebServer {
 
     /// Number of connected pages from other sites (Hydra, Strudel…), reported on the main queue.
     var onClientCountChange: ((Int) -> Void)?
+    /// Why the server couldn't start, e.g. "port 8765 is busy", reported on the main queue.
+    var onFailure: ((String) -> Void)?
 
     func start() throws {
         let params = NWParameters.tcp
@@ -31,6 +33,17 @@ final class WebServer {
         params.allowLocalEndpointReuse = true
         let listener = try NWListener(using: params, on: NWEndpoint.Port(rawValue: WebServer.port)!)
         listener.newConnectionHandler = { [weak self] conn in self?.accept(conn) }
+        // A port already in use doesn't throw above; the listener fails a moment after starting.
+        listener.stateUpdateHandler = { [weak self] state in
+            guard case .failed(let error) = state else { return }
+            let reason: String
+            if case .posix(.EADDRINUSE) = error {
+                reason = "port \(WebServer.port) is busy"
+            } else {
+                reason = "couldn't start: \(error.localizedDescription)"
+            }
+            DispatchQueue.main.async { self?.onFailure?(reason) }
+        }
         listener.start(queue: queue)
         self.listener = listener
     }
@@ -45,11 +58,12 @@ final class WebServer {
         }
     }
 
-    /// Sends a frame to Fingers' own page, and to other sites' pages when `toOtherSites` is on.
-    func broadcast(_ frame: TouchFrame, toOtherSites: Bool) {
+    /// Sends a frame to Fingers' own page (unless `toOwnPage` is off), and to other sites' pages
+    /// when `toOtherSites` is on.
+    func broadcast(_ frame: TouchFrame, toOwnPage: Bool = true, toOtherSites: Bool) {
         let text = WebServer.json(for: frame)
         queue.async {
-            let targets = self.sockets.values.filter { $0.ownPage || toOtherSites }
+            let targets = self.sockets.values.filter { $0.ownPage ? toOwnPage : toOtherSites }
             guard !targets.isEmpty else { return }
             let data = WebSocketFrame.text(text)
             for socket in targets {
@@ -175,7 +189,7 @@ final class WebServer {
 
     // MARK: - Helpers
 
-    /// Compact JSON: {"t":time,"f":[{"s":slot,"x":…,"y":…,"p":pressure,"z":size,"a":angle}],"r":[released slots]}
+    /// Compact JSON: {"t":time,"f":[{"s":slot,"x":…,"y":…,"p":pressure,"z":size,"a":angle,"rp":raw pressure,"rz":raw size}],"r":[released slots]}
     static func json(for frame: TouchFrame) -> String {
         func n(_ v: Float) -> String { String(format: "%.4f", v) }
         let fingers = frame.fingers.map {

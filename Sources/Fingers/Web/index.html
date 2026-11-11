@@ -194,11 +194,15 @@ note("c3 e3 g3 b3").s("sawtooth")
           ? `off: ${s.webError}`
           : s.browserClients ? `${s.browserClients} page${s.browserClients === 1 ? '' : 's'} connected` : 'Hydra, Strudel, p5…'
         setToggle($('perf'), s.performance)
-        $('perf-note').innerHTML = s.performance
-          ? `press <kbd>${s.performanceShortcut}</kbd> to get the cursor back`
-          : s.accessibility
-            ? `freeze the cursor while you play · <kbd>${s.performanceShortcut}</kbd>`
-            : `needs Accessibility permission the first time · <kbd>${s.performanceShortcut}</kbd>`
+        if (!s.performance && s.performanceProblem) {
+          $('perf-note').textContent = `can't switch on: ${s.performanceProblem}`
+        } else {
+          $('perf-note').innerHTML = s.performance
+            ? `press <kbd>${s.performanceShortcut}</kbd> to get the cursor back`
+            : s.accessibility
+              ? `freeze the cursor while you play · <kbd>${s.performanceShortcut}</kbd>`
+              : `needs Accessibility permission the first time · <kbd>${s.performanceShortcut}</kbd>`
+        }
         $('trackpads-note').textContent = s.trackpads === 1 ? '1 found' : s.trackpads ? `${s.trackpads} found` : 'none found'
       },
     }

@@ -1,6 +1,7 @@
 #include "CMultitouch.h"
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOKitLib.h>
 #include <dlfcn.h>
 #include <string.h>
 
@@ -104,4 +105,41 @@ void mt_stop(void) {
     }
     CFRelease(devices);
     devices = NULL;
+}
+
+// --- Watching for trackpads being plugged in or removed (public IOKit, not the private framework) ---
+
+static void (*devicesChanged)(void);
+
+// IOKit only keeps notifying after its iterator has been emptied.
+static bool drain(io_iterator_t iterator) {
+    bool any = false;
+    io_object_t service;
+    while ((service = IOIteratorNext(iterator))) {
+        IOObjectRelease(service);
+        any = true;
+    }
+    return any;
+}
+
+static void deviceNotification(void *context, io_iterator_t iterator) {
+    (void)context;
+    if (drain(iterator) && devicesChanged) devicesChanged();
+}
+
+void mt_watch_devices(void (*changed)(void)) {
+    if (devicesChanged) return;
+    devicesChanged = changed;
+    IONotificationPortRef port = IONotificationPortCreate(kIOMainPortDefault);
+    CFRunLoopAddSource(CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(port), kCFRunLoopCommonModes);
+
+    // "AppleMultitouchDevice" is the IOKit class behind every trackpad MultitouchSupport lists.
+    const char *events[] = { kIOFirstMatchNotification, kIOTerminatedNotification };
+    for (int i = 0; i < 2; i++) {
+        io_iterator_t iterator;
+        if (IOServiceAddMatchingNotification(port, events[i], IOServiceMatching("AppleMultitouchDevice"),
+                                             deviceNotification, NULL, &iterator) == KERN_SUCCESS) {
+            drain(iterator);  // the trackpads already attached aren't news
+        }
+    }
 }
