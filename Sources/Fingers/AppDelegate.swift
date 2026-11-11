@@ -1,43 +1,57 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// The app's hub: the window, the menu-bar icon, and the wiring from trackpad to outputs.
+/// The app's hub: it creates every part and wires them together.
+///
+/// Touches flow one way, from the trackpad to the outputs:
 ///
 ///   TouchInput ──frame──▶ OSCOutput   (UDP, port 9000)
 ///                    ├──▶ MIDIOutput  (virtual "Fingers" port)
 ///                    └──▶ WebServer   (ws://localhost:8765 → the Fingers window and browser pages)
 ///
+/// The window and the menu-bar menu are two views of the same thing. Both send a `Command`
+/// to `perform`, and both draw themselves from an `AppState`:
+///
+///   MainWindow ─┐                                  ┌─▶ MainWindow
+///               ├── Command ──▶ perform … AppState ─┤
+///   StatusMenu ─┘                                  └─▶ StatusMenu
+///
 /// Frames are produced and sent on TouchInput's queue; only UI updates hop to the main thread.
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// The name people see. Code, files, the MIDI port and the bundle ID stay "Fingers".
+    static let displayName = "F ● Ingers"
+    static let windowShortcut = "⌃⌥⌘F"
+    /// Posted by a second copy of the app so this one shows its window instead.
+    private static let showWindowNotification = Notification.Name("com.bendrusinsky.fingers.showWindow")
+
     private let touch = TouchInput()
     private let osc = OSCOutput()
     private let midi = MIDIOutput()
     private let web = WebServer()
     private let performance = PerformanceMode()
     private let hotKeys = HotKeys()
-    private lazy var window = MainWindow { [weak self] message in self?.handle(message) }
-    static let windowShortcut = "⌃⌥⌘F"
-    /// The name people see. Code, files, the MIDI port and the bundle ID stay "Fingers".
-    static let displayName = "F ● Ingers"
+    private let settings = Settings()
+    private var trackpadWatcher: TrackpadWatcher?
+    private lazy var window = MainWindow { [weak self] command in self?.perform(command) }
+    private lazy var statusMenu = StatusMenu(
+        state: { [unowned self] in self.currentState() },
+        perform: { [weak self] command in self?.perform(command) })
 
-    private var statusItem: NSStatusItem!
+    // What the window and menu show. Main thread.
     private var trackpads = 0
     private var fingerCount = 0
     private var browserClients = 0
     private var webError: String?
+    private var trackpadProblem: String?
 
-    /// Output switches as seen by the touch queue. Changed from the menu or window via `setOutputs`.
+    /// The output switches as the touch queue sees them. Changed only through `setOutputs`.
     private struct Outputs { var osc = true, oscBroadcast = false, midi = true, web = true }
     private var outputs = Outputs()
     /// Touch-queue state: the slots down in the last frame, and how many there were.
     private var heldSlots: [Int] = []
     private var lastCount = 0
 
-    private var pendingReconnects: [DispatchWorkItem] = []
-    private var reconnectsDueUntil = Date.distantPast
-    private let defaults = UserDefaults.standard
-    /// Posted by a second copy of the app so this one shows its window instead.
-    private static let showWindowNotification = Notification.Name("com.bendrusinsky.fingers.showWindow")
+    // MARK: - Launch and quit
 
     func applicationDidFinishLaunching(_ note: Notification) {
         // Only one copy can own the ports. A second launch asks the first to show its window and quits.
@@ -52,31 +66,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             forName: AppDelegate.showWindowNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.window.show() }
 
-        defaults.register(defaults: ["osc": true, "oscBroadcast": false, "midi": true, "web": true])
-        NSApp.mainMenu = AppDelegate.mainMenu()
-
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.imagePosition = .imageLeading
-        let menu = NSMenu()
-        menu.delegate = self
-        menu.autoenablesItems = false  // so "Send OSC to the local network" can be greyed out while OSC is off
-        statusItem.menu = menu
+        NSApp.mainMenu = MainMenu.make()
 
         web.onFailure = { [weak self] reason in self?.webFailed(reason) }
+        web.onClientCountChange = { [weak self] count in
+            self?.browserClients = count
+            self?.pushState()
+        }
         do {
             try web.start()
         } catch {
             webFailed("couldn't start: \(error.localizedDescription)")
         }
-        web.onClientCountChange = { [weak self] n in
-            self?.browserClients = n
-            self?.pushState()
-        }
 
         setOutputs()
 
         touch.onFrame = { [weak self] frame in self?.send(frame) }
+        touch.onProblem = { [weak self] problem in
+            self?.trackpadProblem = problem
+            self?.pushState()
+        }
         trackpads = touch.start()
+        trackpadWatcher = TrackpadWatcher(touch: touch) { [weak self] in self?.reconnect() }
 
         performance.onChange = { [weak self] _ in
             self?.updateIcon()
@@ -84,24 +95,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         performance.hotKeyRegistered = hotKeys.register(kVK_ANSI_T) { [weak self] in self?.performance.toggle() }
         hotKeys.register(kVK_ANSI_F) { [weak self] in self?.window.show() }
-
-        // Trackpads stop reporting across sleep, and right after waking they aren't ready yet,
-        // so an immediate reconnect silently gets nothing. Stop them before sleep, then reconnect
-        // a moment after any kind of wake (system, screens on lid open, user switch, unlock).
-        let workspace = NSWorkspace.shared.notificationCenter
-        workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.touch.stopDevices()
-        }
-        let wakes = [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
-                     NSWorkspace.sessionDidBecomeActiveNotification]
-        for name in wakes {
-            workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.reconnectAfterWake() }
-        }
-        DistributedNotificationCenter.default().addObserver(
-            forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main
-        ) { [weak self] _ in self?.reconnectAfterWake() }
-
-        touch.onDevicesChanged = { [weak self] in self?.trackpadsChanged() }
 
         updateIcon()
         window.show()
@@ -147,8 +140,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Copies the saved switches onto the touch queue so frames never read half-changed state.
     private func setOutputs() {
         let next = Outputs(
-            osc: defaults.bool(forKey: "osc"), oscBroadcast: defaults.bool(forKey: "oscBroadcast"),
-            midi: defaults.bool(forKey: "midi"), web: defaults.bool(forKey: "web"))
+            osc: settings.isOn(.osc), oscBroadcast: settings.isOn(.oscBroadcast),
+            midi: settings.isOn(.midi), web: settings.isOn(.web))
         touch.queue.async {
             let previous = self.outputs
             // An output switched off (or OSC re-aimed) while fingers are down would never hear them
@@ -164,7 +157,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    // MARK: - Window
+    // MARK: - What the window and menu show
+
+    private func currentState() -> AppState {
+        AppState(
+            osc: settings.isOn(.osc),
+            oscBroadcast: settings.isOn(.oscBroadcast),
+            oscTarget: OSCOutput.destinationDescription(broadcast: settings.isOn(.oscBroadcast)),
+            midi: settings.isOn(.midi),
+            midiAvailable: midi != nil,
+            web: settings.isOn(.web),
+            webError: webError ?? "",
+            browserClients: browserClients,
+            performance: performance.isOn,
+            performanceProblem: performance.problem ?? "",
+            accessibility: AXIsProcessTrusted(),
+            trackpads: trackpads,
+            trackpadProblem: trackpadProblem ?? "",
+            performanceShortcut: PerformanceMode.shortcut,
+            windowShortcut: AppDelegate.windowShortcut)
+    }
+
+    /// Sends the current state to the window's page. The menu doesn't need this: it asks when it opens.
+    private func pushState() {
+        guard window.isVisible else { return }
+        window.setState(currentState())
+    }
+
+    private func updateIcon() {
+        statusMenu.update(fingerCount: fingerCount, performance: performance.isOn)
+    }
 
     /// The local server is down, so the window's page and browser tools can't connect.
     /// OSC and MIDI don't depend on it and keep working.
@@ -174,199 +196,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pushState()
     }
 
-    /// Everything the window's controls need to draw themselves.
-    private func pushState() {
-        guard window.isVisible else { return }
-        window.setState([
-            "osc": defaults.bool(forKey: "osc"),
-            "oscBroadcast": defaults.bool(forKey: "oscBroadcast"),
-            "oscTarget": OSCOutput.destinationDescription(broadcast: defaults.bool(forKey: "oscBroadcast")),
-            "midi": defaults.bool(forKey: "midi"),
-            "midiAvailable": midi != nil,
-            "web": defaults.bool(forKey: "web"),
-            "webError": webError ?? "",
-            "browserClients": browserClients,
-            "performance": performance.isOn,
-            "performanceProblem": performance.problem ?? "",
-            "accessibility": AXIsProcessTrusted(),
-            "trackpads": trackpads,
-            "performanceShortcut": PerformanceMode.shortcut,
-            "windowShortcut": AppDelegate.windowShortcut,
-        ])
-    }
+    // MARK: - What the window and menu ask for
 
-    /// Messages from the window's page.
-    private func handle(_ message: [String: Any]) {
-        switch message["action"] as? String {
-        case "ready":
+    private func perform(_ command: Command) {
+        switch command {
+        case .ready:
             pushState()
-        case "toggle":
-            if let key = message["key"] as? String { flip(key) }
-        case "performance":
+        case .toggle(let setting):
+            settings.flip(setting)
+            setOutputs()
+            pushState()
+        case .performance:
             performance.toggle()
-        case "reconnect":
+        case .reconnect:
             reconnect()
-        case "copy":
-            if let text = message["text"] as? String {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
-            }
-        default:
-            break
+        case .copy(let text):
+            copyToClipboard(text)
+        case .copyHydraSnippet:
+            copyToClipboard(WebServer.hydraSnippet())
+        case .showWindow:
+            window.show()
         }
     }
 
-    /// The menus shown at the top of the screen while the window is open.
-    private static func mainMenu() -> NSMenu {
-        let main = NSMenu()
-
-        let app = NSMenu()
-        app.addItem(withTitle: "About \(displayName)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
-        app.addItem(.separator())
-        app.addItem(withTitle: "Hide \(displayName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        app.addItem(withTitle: "Quit \(displayName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-
-        // Needed for ⌘C / ⌘A to work inside the web view.
-        let edit = NSMenu(title: "Edit")
-        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-
-        let windowMenu = NSMenu(title: "Window")
-        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-
-        for submenu in [app, edit, windowMenu] {
-            let item = NSMenuItem()
-            item.submenu = submenu
-            main.addItem(item)
-        }
-        NSApp.windowsMenu = windowMenu
-        return main
-    }
-
-    // MARK: - Menu-bar icon
-
-    private func updateIcon() {
-        let symbol = performance.isOn ? "hand.raised.fill" : "hand.point.up.left"
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: AppDelegate.displayName)
-        image?.isTemplate = true
-        statusItem.button?.image = image
-        statusItem.button?.title = fingerCount > 0 ? " \(fingerCount)" : ""
-    }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
-
-        let status: String
-        if trackpads == 0 {
-            status = "No trackpad found"
-        } else {
-            status = "\(fingerCount) finger\(fingerCount == 1 ? "" : "s") down"
-        }
-        menu.addItem(disabled(status))
-        menu.addItem(item("Show \(AppDelegate.displayName)  (\(AppDelegate.windowShortcut))", #selector(showWindow)))
-        menu.addItem(.separator())
-
-        menu.addItem(toggle("OSC → \(OSCOutput.destinationDescription(broadcast: defaults.bool(forKey: "oscBroadcast")))", key: "osc"))
-        let broadcast = toggle("Send OSC to the local network", key: "oscBroadcast")
-        broadcast.indentationLevel = 1
-        broadcast.isEnabled = defaults.bool(forKey: "osc")
-        menu.addItem(broadcast)
-        menu.addItem(toggle(midi == nil ? "MIDI (unavailable)" : "MIDI → “Fingers” port", key: "midi"))
-        let browserTitle = webError.map { "Browser pages (\($0))" }
-            ?? "Browser pages → ws://localhost:\(WebServer.port)" + (browserClients > 0 ? "  ·  \(browserClients) connected" : "")
-        menu.addItem(toggle(browserTitle, key: "web"))
-        menu.addItem(item("Copy Hydra Snippet", #selector(copyHydraSnippet)))
-        menu.addItem(.separator())
-
-        // Without Accessibility, turning it on makes macOS show its own permission prompt.
-        let needsPermission = AXIsProcessTrusted() ? "" : "  — needs Accessibility"
-        let problem = performance.problem.map { "  — can't switch on: \($0)" } ?? needsPermission
-        let perf = item("Performance Mode  (\(PerformanceMode.shortcut))\(problem)", #selector(togglePerformance))
-        perf.state = performance.isOn ? .on : .off
-        menu.addItem(perf)
-        menu.addItem(item("Reconnect Trackpads", #selector(reconnect)))
-        menu.addItem(.separator())
-        menu.addItem(item("Quit \(AppDelegate.displayName)", #selector(NSApplication.terminate(_:)), target: NSApp))
-    }
-
-    private func disabled(_ title: String) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        return item
-    }
-
-    private func item(_ title: String, _ action: Selector, target: AnyObject? = nil) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        item.target = target ?? self
-        return item
-    }
-
-    private func toggle(_ title: String, key: String) -> NSMenuItem {
-        let item = item(title, #selector(flipFromMenu(_:)))
-        item.representedObject = key
-        item.state = defaults.bool(forKey: key) ? .on : .off
-        return item
-    }
-
-    // MARK: - Actions (shared by the menu and the window)
-
-    private func flip(_ key: String) {
-        defaults.set(!defaults.bool(forKey: key), forKey: key)
-        setOutputs()
-        pushState()
-    }
-
-    @objc private func flipFromMenu(_ sender: NSMenuItem) {
-        if let key = sender.representedObject as? String { flip(key) }
-    }
-
-    @objc private func showWindow() {
-        window.show()
-    }
-
-    @objc private func copyHydraSnippet() {
-        let snippet = """
-        await loadScript('http://localhost:\(WebServer.port)/touch.js')
-
-        osc(() => 5 + touch.x(0) * 60, 0.1, () => touch.y(0) * 2)
-          .rotate(() => touch.angle(0))
-          .modulate(noise(3), () => touch.pressure(0))
-          .out()
-        """
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(snippet, forType: .string)
-    }
-
-    @objc private func togglePerformance() {
-        performance.toggle()
-    }
-
-    @objc private func reconnect() {
+    private func reconnect() {
         trackpads = touch.restartDevices()
         pushState()
     }
 
-    /// Several wake signals arrive for one wake; collapse them into one reconnect at 1 s,
-    /// plus a second at 4 s in case the trackpad still wasn't ready.
-    private func reconnectAfterWake() {
-        scheduleReconnects(after: [1, 4])
-    }
-
-    /// A trackpad was plugged in or removed (e.g. a Magic Trackpad). Rescan shortly, unless a
-    /// wake is already about to do it.
-    private func trackpadsChanged() {
-        guard Date() > reconnectsDueUntil else { return }
-        scheduleReconnects(after: [1])
-    }
-
-    private func scheduleReconnects(after delays: [Double]) {
-        pendingReconnects.forEach { $0.cancel() }
-        pendingReconnects = delays.map { delay in
-            let work = DispatchWorkItem { [weak self] in self?.reconnect() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
-            return work
-        }
-        reconnectsDueUntil = Date().addingTimeInterval(delays.max() ?? 0)
+    private func copyToClipboard(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 }

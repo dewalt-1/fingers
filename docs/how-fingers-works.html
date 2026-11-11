@@ -217,29 +217,34 @@
   <section id="files">
     <h2>The files</h2>
     <div class="prose">
-      <p>About 1,750 lines in total, with no third-party packages. Each Swift file holds one type, and each type has one job.</p>
+      <p>About 2,320 lines in total, plus 326 lines of tests, with no third-party packages. Each Swift file has one job.</p>
     </div>
     <div class="table-wrap">
       <table>
         <thead><tr><th>File</th><th>What it does</th><th>Lines</th></tr></thead>
         <tbody>
-          <tr><td><code>Package.swift</code></td><td>The project manifest (like <code>package.json</code>). Declares two targets: the C shim and the app.</td><td class="num">23</td></tr>
-          <tr><td><code>CMultitouch/CMultitouch.c</code></td><td>Loads Apple's private <code>MultitouchSupport</code> framework at runtime, starts every trackpad, and copies each contact into a simple struct.</td><td class="num">107</td></tr>
-          <tr><td><code>CMultitouch/include/CMultitouch.h</code></td><td>The C header Swift reads to call into the shim. It defines <code>MTContact</code>, <code>mt_start</code> and <code>mt_stop</code>.</td><td class="num">29</td></tr>
+          <tr><td><code>Package.swift</code></td><td>The project manifest (like <code>package.json</code>). Declares three targets: the C shim, the app, and the tests.</td><td class="num">24</td></tr>
+          <tr><td><code>CMultitouch/CMultitouch.c</code></td><td>Loads Apple's private <code>MultitouchSupport</code> framework at runtime, starts every trackpad, and copies each contact into a simple struct. Also watches for trackpads being plugged in or removed.</td><td class="num">144</td></tr>
+          <tr><td><code>CMultitouch/include/CMultitouch.h</code></td><td>The C header Swift reads to call into the shim. It defines <code>MTContact</code>, <code>mt_start</code>, <code>mt_stop</code> and <code>mt_watch_devices</code>.</td><td class="num">32</td></tr>
           <tr><td><code>Fingers/main.swift</code></td><td>Entry point. Creates the app, makes it menu-bar only (no Dock icon), and starts the event loop.</td><td class="num">8</td></tr>
-          <tr><td><code>Fingers/AppDelegate.swift</code></td><td>The hub. Opens the window, builds the menu-bar menu, saves settings, answers the window's messages, and fans every touch frame out to the outputs that are switched on.</td><td class="num">294</td></tr>
-          <tr><td><code>Fingers/MainWindow.swift</code></td><td>The app window: a WebKit view showing the live page, plus the two-way message channel between page and app. Switches the Dock icon on and off as the window opens and closes.</td><td class="num">101</td></tr>
-          <tr><td><code>Fingers/TouchInput.swift</code></td><td>Turns raw contacts into <code>TouchFrame</code>s: gives each finger a stable slot, scales values to 0–1 (<code>Calibration</code>), detects lifts.</td><td class="num">148</td></tr>
-          <tr><td><code>Fingers/HotKeys.swift</code></td><td>Global shortcuts (⌃⌥⌘T for performance mode, ⌃⌥⌘F to bring the window back). They work from any app, with no permission needed.</td><td class="num">38</td></tr>
-          <tr><td><code>Fingers/OSCOutput.swift</code></td><td>Encodes OSC messages by hand and sends them over a UDP socket.</td><td class="num">106</td></tr>
-          <tr><td><code>Fingers/MIDIOutput.swift</code></td><td>Creates the virtual “Fingers” MIDI port and sends notes and CCs, skipping CCs whose value didn't change.</td><td class="num">80</td></tr>
-          <tr><td><code>Fingers/WebServer.swift</code></td><td>A tiny HTTP + WebSocket server on <code>localhost:8765</code>. Serves the live page and <code>touch.js</code>, and pushes JSON frames to connected pages: always to Fingers' own page, and to other sites only when "Browser pages" is on.</td><td class="num">269</td></tr>
-          <tr><td><code>Fingers/PerformanceMode.swift</code></td><td>The event tap that freezes the cursor and swallows trackpad clicks and scrolls.</td><td class="num">82</td></tr>
-          <tr><td><code>Fingers/Web/touch.js</code></td><td>The browser library. Connects, reconnects, and exposes the global <code>touch</code> object.</td><td class="num">83</td></tr>
-          <tr><td><code>Fingers/Web/index.html</code></td><td>The live view: fingers on a canvas, raw values, copyable snippets. Inside the app window it also shows the output switches.</td><td class="num">247</td></tr>
+          <tr><td><code>Fingers/AppDelegate.swift</code></td><td>The hub. Creates every part and wires them together, fans each touch frame out to the outputs that are switched on, and carries out the <code>Command</code>s the window and menu send.</td><td class="num">231</td></tr>
+          <tr><td><code>Fingers/Settings.swift</code></td><td>The four output switches (<code>Setting</code>) and where they're saved (<code>Settings</code>).</td><td class="num">25</td></tr>
+          <tr><td><code>Fingers/AppState.swift</code></td><td>The two types the window and the menu share: <code>AppState</code>, a snapshot of everything they show, and <code>Command</code>, the list of things they can ask for.</td><td class="num">55</td></tr>
+          <tr><td><code>Fingers/Menus.swift</code></td><td>The top menus shown while the window is open, and <code>StatusMenu</code>: the menu-bar icon and its menu.</td><td class="num">120</td></tr>
+          <tr><td><code>Fingers/MainWindow.swift</code></td><td>The app window: a WebKit view showing the live page, plus the two-way message channel between page and app. Switches the Dock icon on and off as the window opens and closes, and retries if the page can't load yet.</td><td class="num">186</td></tr>
+          <tr><td><code>Fingers/TrackpadWatcher.swift</code></td><td>Decides when the trackpads need reconnecting: after sleep, wake or unlock, and when one is plugged in or removed.</td><td class="num">57</td></tr>
+          <tr><td><code>Fingers/TouchInput.swift</code></td><td>Turns raw contacts into <code>TouchFrame</code>s: gives each finger a stable slot, scales values to 0–1 (<code>Calibration</code>), detects lifts, and drops data that can't be real.</td><td class="num">199</td></tr>
+          <tr><td><code>Fingers/HotKeys.swift</code></td><td>Global shortcuts (⌃⌥⌘T for performance mode, ⌃⌥⌘F to bring the window back). They work from any app, with no permission needed.</td><td class="num">41</td></tr>
+          <tr><td><code>Fingers/OSCOutput.swift</code></td><td>Encodes OSC messages by hand and sends them over a UDP socket.</td><td class="num">114</td></tr>
+          <tr><td><code>Fingers/MIDIOutput.swift</code></td><td>Creates the virtual “Fingers” MIDI port and sends notes and CCs, skipping CCs whose value didn't change.</td><td class="num">85</td></tr>
+          <tr><td><code>Fingers/WebServer.swift</code></td><td>A tiny HTTP + WebSocket server on <code>localhost:8765</code>. Serves the live page and <code>touch.js</code>, and pushes JSON frames to connected pages: always to Fingers' own page, and to other sites only when "Browser pages" is on.</td><td class="num">301</td></tr>
+          <tr><td><code>Fingers/PerformanceMode.swift</code></td><td>The event tap that freezes the cursor and swallows trackpad clicks and scrolls, with its two ways back out.</td><td class="num">123</td></tr>
+          <tr><td><code>Fingers/Web/touch.js</code></td><td>The browser library. Connects, reconnects, and exposes the global <code>touch</code> object.</td><td class="num">91</td></tr>
+          <tr><td><code>Fingers/Web/index.html</code></td><td>The live view: fingers as ASCII art, raw values, copyable snippets. Inside the app window it also shows the output switches.</td><td class="num">340</td></tr>
           <tr><td><code>scripts/build-app.sh</code></td><td>Builds Apple Silicon and Intel binaries, merges them, wraps them in <code>Fingers.app</code> with the icon, signs and zips.</td><td class="num">41</td></tr>
-          <tr><td><code>scripts/make-icon.swift</code></td><td>Draws the app icon (three glowing fingertips on a trackpad) in code and packs it into <code>AppIcon.icns</code>.</td><td class="num">73</td></tr>
+          <tr><td><code>scripts/make-icon.swift</code></td><td>Draws the app icon in code and packs it into <code>AppIcon.icns</code>.</td><td class="num">73</td></tr>
           <tr><td><code>scripts/Info.plist</code></td><td>The app's identity card: name, bundle ID, version, icon, <code>LSUIElement</code> (starts without a Dock icon), and permission to load pages from localhost.</td><td class="num">34</td></tr>
+          <tr><td><code>Tests/FingersTests/</code></td><td>Four files of checks run by <code>swift test</code>: finger slots and unreadable data, OSC bytes, WebSocket frames and JSON, and that every name the page uses is one the app knows.</td><td class="num">326</td></tr>
         </tbody>
       </table>
     </div>
@@ -484,6 +489,54 @@ private func claimSlot(for key: Key) -> Int? {
       <figcaption>The orange wire is why switching off "Browser pages" doesn't blank the window. The server tells its own page apart from other sites by the page's origin, and only gates the others.</figcaption>
     </figure>
     <div class="prose">
+      <p><strong>Two views, one set of switches.</strong> The window and the menu-bar menu show the same switches, so they share two small types. A <code>Command</code> is something the user asked for: flip a switch, toggle performance mode, reconnect, copy text. An <code>AppState</code> is a snapshot of everything there is to show. Neither view decides anything or remembers anything. Each one sends Commands in and draws itself from an AppState.</p>
+    </div>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 960 300" role="img" aria-label="MainWindow and StatusMenu both send a Command to AppDelegate's perform function, which changes the parts of the app. AppDelegate's currentState function reads those parts into an AppState, which goes back to both views.">
+          <defs>
+            <marker id="a7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="a7h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head-hot" d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <rect class="lane" x="30" y="24" width="250" height="252" rx="10"/>
+          <text class="tl" x="46" y="48">TWO VIEWS</text>
+          <rect class="box" x="50" y="64" width="210" height="88" rx="8"/>
+          <text class="tm" x="155" y="100" text-anchor="middle">MainWindow</text>
+          <text class="ts" x="155" y="120" text-anchor="middle">the switches in the page</text>
+          <rect class="box" x="50" y="168" width="210" height="88" rx="8"/>
+          <text class="tm" x="155" y="204" text-anchor="middle">StatusMenu</text>
+          <text class="ts" x="155" y="224" text-anchor="middle">the menu-bar menu</text>
+
+          <rect class="box-hot" x="400" y="64" width="200" height="88" rx="8"/>
+          <text class="tm" x="500" y="100" text-anchor="middle">perform(command)</text>
+          <text class="ts" x="500" y="120" text-anchor="middle">AppDelegate: one switch statement</text>
+          <rect class="box" x="400" y="168" width="200" height="88" rx="8"/>
+          <text class="tm" x="500" y="204" text-anchor="middle">currentState()</text>
+          <text class="ts" x="500" y="224" text-anchor="middle">AppDelegate: builds an AppState</text>
+
+          <rect class="box" x="720" y="64" width="210" height="192" rx="8"/>
+          <text class="tl" x="738" y="90">THE PARTS</text>
+          <text class="tm" x="738" y="118">Settings</text>
+          <text class="tm" x="738" y="144">PerformanceMode</text>
+          <text class="tm" x="738" y="170">TouchInput</text>
+          <text class="tm" x="738" y="196">WebServer</text>
+          <text class="ts" x="738" y="222">the clipboard</text>
+
+          <line class="wire-hot" x1="282" y1="108" x2="398" y2="108" marker-end="url(#a7h)"/>
+          <text class="ta" x="340" y="98" text-anchor="middle">Command</text>
+          <text class="tm" x="340" y="128" text-anchor="middle">.toggle(.midi)</text>
+          <line class="wire" x1="602" y1="108" x2="718" y2="108" marker-end="url(#a7)"/>
+          <text class="ts" x="660" y="98" text-anchor="middle">changes</text>
+          <line class="wire" x1="718" y1="212" x2="602" y2="212" marker-end="url(#a7)"/>
+          <text class="ts" x="660" y="202" text-anchor="middle">reads</text>
+          <line class="wire" x1="398" y1="212" x2="282" y2="212" marker-end="url(#a7)"/>
+          <text class="tm" x="340" y="202" text-anchor="middle">AppState</text>
+        </svg>
+      </div>
+      <figcaption>A switch flipped in the window and the same switch chosen from the menu become the same Command, so they can't behave differently. The window is sent a new AppState whenever something changes; the menu asks for one each time it opens.</figcaption>
+    </figure>
+    <div class="prose">
+      <p>The page is JavaScript, so its side of this is plain text: <code>{action: 'toggle', key: 'midi'}</code> going out, <code>s.midi</code> coming back. A mistyped name there would do nothing, quietly. So a test reads the real page and checks that every action, switch name and value it uses is one the app knows, and the app logs any message it can't decode.</p>
       <p><strong>Frosted glass and ASCII.</strong> The window is slightly see-through: an <code>NSVisualEffectView</code> blurs whatever is behind it, and the page makes its own backgrounds transparent when it detects the app. The look is monochrome, in the spirit of are.na: black, white and greys, plain Arial, almost no lines. Fingers are drawn as ASCII art in the app's own alphabet. Each finger gets a ring of <code>○</code> as its outline, filled with <code>f</code>, then <code>F</code>, then <code>●</code> as you press harder. Its slot number sits in the middle, with a <code>- / | \</code> tick for the angle. The grid fades a little every frame, so moving fingers leave trails of <code>f</code>. It's plain text redrawn about 60 times a second, in <code>renderAscii()</code> in <code>index.html</code>.</p>
       <p><strong>Dock icon on demand.</strong> The app starts as a menu-bar-only app. When the window opens, <code>MainWindow</code> switches it to a regular app (<code>setActivationPolicy(.regular)</code>), so it gets a Dock icon, ⌘-Tab and the top menus. Closing the window switches it back, and the app keeps running and sending. The top menus include an Edit menu because, in a Mac app, ⌘C only works if a menu item for Copy exists.</p>
       <p><strong>Links leave the window.</strong> Clicking "hydra.ojack.xyz" in the window opens your normal browser instead of loading Hydra inside Fingers. That's handled by the navigation delegate in <code>MainWindow.swift</code>.</p>
@@ -572,7 +625,9 @@ private func claimSlot(for key: Key) -> Int? {
           <tr><td><code>{ frame in … }</code></td><td>An arrow function: <code>(frame) =&gt; { … }</code></td><td>Callbacks like <code>onFrame</code>.</td></tr>
           <tr><td><code>[weak self]</code></td><td>No direct equivalent. It stops a callback from keeping its object alive forever.</td><td>Callbacks stored on long-lived objects.</td></tr>
           <tr><td><code>queue.async { … }</code></td><td><code>queueMicrotask</code>, but on a chosen worker queue.</td><td>Every hop between bands in the frame diagram.</td></tr>
-          <tr><td><code>@objc func</code> + <code>#selector</code></td><td>Exposes a method to the older Objective-C runtime, which AppKit menus use to call it by name.</td><td>Menu actions in <code>AppDelegate</code>.</td></tr>
+          <tr><td><code>enum Command { case toggle(Setting) … }</code></td><td>A tagged object like <code>{type: 'toggle', setting: 'midi'}</code>, except the compiler knows every possible <code>type</code> and makes each <code>switch</code> handle all of them.</td><td><code>Command</code> and <code>Setting</code>. Add a case and the compiler points at every place that must deal with it.</td></tr>
+          <tr><td><code>struct AppState: Encodable</code></td><td>An object that <code>JSON.stringify</code> works on, with its property names as the keys.</td><td>The state sent to the window's page.</td></tr>
+          <tr><td><code>@objc func</code> + <code>#selector</code></td><td>Exposes a method to the older Objective-C runtime, which AppKit menus use to call it by name.</td><td>Menu actions in <code>StatusMenu</code>.</td></tr>
           <tr><td><code>Unmanaged…toOpaque()</code></td><td>Turning an object into a raw pointer so C code can hand it back later.</td><td>The event tap and hot key callbacks in <code>PerformanceMode</code>.</td></tr>
           <tr><td><code>WKScriptMessageHandler</code></td><td>The receiving end of <code>window.webkit.messageHandlers.fingers.postMessage(…)</code>, a bit like <code>addEventListener('message')</code> in Swift.</td><td><code>MainWindow.swift</code>, for the window's switches.</td></tr>
           <tr><td><code>UserDefaults</code></td><td><code>localStorage</code> for the app.</td><td>Which outputs are on, and the MIDI port's ID.</td></tr>
@@ -606,6 +661,9 @@ private func claimSlot(for key: Key) -> Int? {
           <tr><td>Fixed MIDI port ID</td><td>Ableton and others remember MIDI mappings across launches.</td><td>Stored in preferences. Deleting them resets it.</td></tr>
           <tr><td>The window reuses the web page</td><td>The live view already existed as a page. Showing it in a WebKit view means one view to maintain, and the window and browser always look the same.</td><td>The window depends on the local server running. Settings travel through a small message channel instead of native controls.</td></tr>
           <tr><td>Window first, menu bar second</td><td>On notched MacBooks with a full menu bar, macOS silently hides new menu-bar icons. A window that opens at launch (and comes back with ⌃⌥⌘F or the Dock) always works.</td><td>The app now has two faces, and switches between Dock app and menu-bar app as the window opens and closes.</td></tr>
+          <tr><td>Window and menu share <code>Command</code> and <code>AppState</code></td><td>One place decides what a switch does, wherever it was flipped. Names are checked by the compiler in Swift and by a test for the page.</td><td>Two small types to learn before the hub makes sense.</td></tr>
+          <tr><td>Unreadable trackpad data is dropped</td><td>The trackpad is read through a private layout that a macOS update could change. Impossible values (a state that isn't 0–7, a position far off the pad) are never sent to a synth or a patch, and after a third of a second of them the window says the trackpad can't be read.</td><td>It's a tripwire, not proof. It catches impossible numbers, not subtly wrong ones.</td></tr>
+          <tr><td>Tests only for the pure logic</td><td><code>swift test</code> checks slots, OSC bytes, WebSocket frames and the page's names in under a second, with no trackpad, no window and no fake fingers on screen.</td><td>Anything that needs hardware or a screen (MIDI, the event tap, the window itself) is still checked by hand.</td></tr>
           <tr><td>Event tap for performance mode</td><td>The only reliable way to stop taps and scrolls reaching the editor.</td><td>Needs Accessibility permission, and can't block system gestures.</td></tr>
           <tr><td>Two builds merged with <code>lipo</code></td><td>Produces one app for Apple Silicon and Intel using only the Command Line Tools, with no Xcode needed.</td><td>The release build takes about twice as long.</td></tr>
           <tr><td>Ad-hoc signing by default</td><td>Free, and works for anyone.</td><td>macOS warns on first launch. A $99/yr Developer ID plus notarization removes the warning; the script already supports it.</td></tr>
@@ -629,6 +687,9 @@ private func claimSlot(for key: Key) -> Int? {
       <li><span class="pill ok">Works</span><span>No stuck fingers. Lifts are now also sent when an output is switched off mid-touch, when the trackpads reconnect, and in <code>touch.js</code> when the app quits, and OSC lifts keep the last position. The last two were checked with test fingers; switching an output off mid-touch hasn't been tried by hand.</span></li>
       <li><span class="pill ok">Works</span><span>Opening the app twice: the second copy asks the first to show its window and quits.</span></li>
       <li><span class="pill ok">Works</span><span>The window retries loading its page if the app's server isn't ready yet, and the trackpad watcher doesn't fire by itself or cause repeated reconnects.</span></li>
+      <li><span class="pill ok">Works</span><span><code>swift test</code>: 29 automatic checks of finger slots, lifts, two trackpads, angle holding, unreadable data, OSC bytes, WebSocket frames, and that the page and the app use the same names.</span></li>
+      <li><span class="pill ok">Works</span><span>After <code>AppDelegate</code> was split into smaller files: OSC, MIDI and browser frames all arrived from real touches, the window's page connected, and the page drew its switches from an <code>AppState</code>.</span></li>
+      <li><span class="pill todo">To check</span><span>The menu-bar menu since it moved into <code>StatusMenu</code> (it compiles and was read through, but nobody has clicked each item), and the "can't read its data" warning in the real window, which has only been triggered with made-up contacts in a test.</span></li>
       <li><span class="pill todo">To check</span><span>The second way out of Performance Mode (the mode itself now watches for ⌃⌥⌘T, and refuses to switch on without a working shortcut), a Magic Trackpad connecting while the app runs, and the message the window shows when its page can't load.</span></li>
       <li><span class="pill todo">To check</span><span>Reconnecting after a real lid close or lock-screen unlock, and the "port 8765 is busy" message when another program holds the port.</span></li>
       <li><span class="pill todo">To check</span><span>The Chrome permission prompt itself, in a normal Chrome window. Headless testing could only switch the check off.</span></li>

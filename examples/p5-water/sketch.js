@@ -41,17 +41,18 @@ function windowResized() {
 }
 
 // Fingers in canvas pixels. Falls back to the mouse when the app isn't connected.
+// `label` is what's drawn on the finger: its slot number, or a dot for the mouse.
 function currentFingers() {
   if (window.touch && touch.connected) {
     return touch.fingers.map((f) => ({
-      id: f.slot,
+      label: String(f.slot),
       x: f.x * width,
       y: (1 - f.y) * height,   // trackpad y goes up, canvas y goes down
       pressure: f.pressure,
       size: f.size,
     }))
   }
-  if (mouseIsPressed) return [{ id: 'mouse', x: mouseX, y: mouseY, pressure: 0.6, size: 0.6 }]
+  if (mouseIsPressed) return [{ label: '●', x: mouseX, y: mouseY, pressure: 0.6, size: 0.6 }]
   return []
 }
 
@@ -85,14 +86,14 @@ function draw() {
 
   // Drop ripples: one when a finger lands, then more as it travels.
   for (const f of fingers) {
-    const last = lastDrop[f.id]
+    const last = lastDrop[f.label]
     if (!last || dist(last.x, last.y, f.x, f.y) > DROP_EVERY) {
       ripples.push({ x: f.x, y: f.y, born: t, strength: 5 + f.pressure * 15 })
-      lastDrop[f.id] = { x: f.x, y: f.y }
+      lastDrop[f.label] = { x: f.x, y: f.y }
     }
   }
-  for (const id in lastDrop) {
-    if (!fingers.some((f) => String(f.id) === id)) delete lastDrop[id]
+  for (const label in lastDrop) {
+    if (!fingers.some((f) => f.label === label)) delete lastDrop[label]
   }
   ripples = ripples.filter((r) => t - r.born < RIPPLE_LIFE).slice(-40)
 
@@ -119,6 +120,6 @@ function draw() {
     noStroke()
     fill(255)
     textSize(11)
-    text(f.id === 'mouse' ? '●' : f.id, f.x, f.y + bob)
+    text(f.label, f.x, f.y + bob)
   }
 }

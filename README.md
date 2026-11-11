@@ -135,6 +135,8 @@ Tip: system gestures like three-finger swipes between desktops are handled by ma
 
 **I can't see the menu-bar icon.** On MacBooks with a camera notch, a full menu bar hides new icons behind the notch. Use the window (⌃⌥⌘F), or turn off some items in System Settings → Menu Bar.
 
+**Trackpads says "can't read its data".** Fingers reads the trackpad through a part of macOS that Apple doesn't document, and a macOS update can change it. Fingers stops sending rather than send nonsense. Check for a newer version of Fingers.
+
 **"Port 8765 is busy".** Another program is using that port. Opening Fingers twice is fine: the second copy just brings up the first one's window.
 
 ## Privacy
@@ -148,6 +150,7 @@ Needs Xcode or just the Command Line Tools (`xcode-select --install`).
 ```bash
 ./scripts/build-app.sh          # → dist/Fingers.app and dist/Fingers.zip (Apple Silicon + Intel)
 swift run Fingers               # run without bundling
+swift test                      # check the finger, OSC and browser logic
 ```
 
 To sign for distribution without the macOS warning, set `SIGN_IDENTITY` to your Developer ID and notarize the zip:

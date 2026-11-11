@@ -37,16 +37,15 @@ final class PerformanceMode {
         if isOn { turnOff() } else { turnOn() }
     }
 
-    /// Returns false when it couldn't switch on: Accessibility isn't granted yet (macOS then
-    /// asks for it), or there would be no working shortcut to switch it back off.
-    @discardableResult
-    func turnOn() -> Bool {
-        guard !isOn else { return true }
+    /// Stays off when Accessibility isn't granted yet (macOS then asks for it), or when there
+    /// would be no working shortcut to switch it back off (`problem` then says why).
+    func turnOn() {
+        guard !isOn else { return }
         problem = nil
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         guard AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary) else {
             onChange?(false)
-            return false
+            return
         }
 
         // Prefer a tap that also sees key presses, so it can catch ⌃⌥⌘T on its own.
@@ -64,7 +63,7 @@ final class PerformanceMode {
                 ? "macOS wouldn't let Fingers block the trackpad"
                 : "the \(PerformanceMode.shortcut) shortcut is taken by another app, so there'd be no way back out"
             onChange?(false)
-            return false
+            return
         }
 
         frozenAt = CGEvent(source: nil)?.location ?? .zero
@@ -74,7 +73,6 @@ final class PerformanceMode {
         CGEvent.tapEnable(tap: tap, enable: true)
         isOn = true
         onChange?(true)
-        return true
     }
 
     func turnOff() {

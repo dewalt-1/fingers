@@ -30,12 +30,12 @@
   .pad { margin-top: 28px; aspect-ratio: 16 / 10; position: relative; overflow: hidden; }
   .ascii { margin: 0; width: 100%; height: 100%; overflow: hidden; white-space: pre; user-select: none;
            font: 13px/1 var(--mono); color: var(--fg); }
-  .ascii .b { color: var(--faint); }
-  .ascii .l { color: var(--muted); font-family: var(--ui); }
-  .ascii .g { color: var(--faint); opacity: .6; }
-  .ascii .d { opacity: .3; }
-  .ascii .m { opacity: .6; }
-  .ascii .n { font-weight: 700; }
+  .ascii .corner { color: var(--faint); }                             /* the frame's four corners */
+  .ascii .caption { color: var(--muted); font-family: var(--ui); }   /* the labels in the bottom corners */
+  .ascii .grid { color: var(--faint); opacity: .6; }                  /* background dots */
+  .ascii .faint { opacity: .3; }                                      /* light touch and fading trails */
+  .ascii .soft { opacity: .6; }                                       /* medium pressure */
+  .ascii .strong { font-weight: 700; }                                /* slot number and angle tick */
   .hint { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
 
   /* Numbers */
@@ -117,7 +117,7 @@
 
   <h2>Hydra</h2>
   <p>Paste into <a href="https://hydra.ojack.xyz" target="_blank">hydra.ojack.xyz</a></p>
-  <div class="snippet"><pre class="code"><code>await loadScript('http://localhost:8765/touch.js')
+  <div class="snippet"><pre class="code"><code id="hydra-snippet">await loadScript('http://localhost:8765/touch.js')
 
 osc(() => 5 + touch.x(0) * 60, 0.1, () => touch.y(0) * 2)
   .rotate(() => touch.angle(0))
@@ -154,6 +154,8 @@ note("c3 e3 g3 b3").s("sawtooth")
   const status = document.getElementById('status')
   const hint = document.getElementById('hint')
   const fmt = (v) => v.toFixed(3)
+  // Only touch the page when something changed, so an idle window does no work.
+  const setText = (el, text) => { if (el.textContent !== text) el.textContent = text }
 
   // Inside the app window, the page can talk to the app through this channel.
   const app = window.webkit?.messageHandlers?.fingers
@@ -182,7 +184,8 @@ note("c3 e3 g3 b3").s("sawtooth")
     $('perf').onclick = () => app.postMessage({ action: 'performance' })
     $('reconnect').onclick = () => app.postMessage({ action: 'reconnect' })
 
-    // Called by the app whenever a setting changes.
+    // Called by the app whenever a setting changes. `s` is an AppState (AppState.swift),
+    // and each toggle's data-key is the name of one of its switches.
     window.fingersApp = {
       setState(s) {
         for (const toggle of document.querySelectorAll('.toggle[data-key]')) setToggle(toggle, s[toggle.dataset.key])
@@ -203,7 +206,9 @@ note("c3 e3 g3 b3").s("sawtooth")
               ? `freeze the cursor while you play · <kbd>${s.performanceShortcut}</kbd>`
               : `needs Accessibility permission the first time · <kbd>${s.performanceShortcut}</kbd>`
         }
-        $('trackpads-note').textContent = s.trackpads === 1 ? '1 found' : s.trackpads ? `${s.trackpads} found` : 'none found'
+        $('trackpads-note').textContent = !s.trackpads ? 'none found'
+          : s.trackpadProblem ? s.trackpadProblem
+          : `${s.trackpads} found`
       },
     }
     app.postMessage({ action: 'ready' })
@@ -215,7 +220,7 @@ note("c3 e3 g3 b3").s("sawtooth")
   // little every frame, so moving fingers leave trails of F and f behind them.
   //   field strength:  ·  f  F  ●      outline: ○      centre: slot number
   const FADE = 0.86
-  const charFor = (v) => (v < 0.18 ? ['·', 'd'] : v < 0.42 ? ['f', 'd'] : v < 0.7 ? ['F', 'm'] : ['●', ''])
+  const charFor = (v) => (v < 0.18 ? ['·', 'faint'] : v < 0.42 ? ['f', 'faint'] : v < 0.7 ? ['F', 'soft'] : ['●', ''])
   let cols = 0, lines = 0, cellW = 8, cellH = 13, field = new Float32Array(0), idle = false
 
   function measure() {
@@ -273,15 +278,15 @@ note("c3 e3 g3 b3").s("sawtooth")
       const tick = tickFor(f.angle)
       for (const k of [-2, -1, 1, 2]) {
         const x = Math.round(cx + dx * step * k), y = Math.round(cy + dy * step * k)
-        if (x >= 1 && x <= W && y >= 1 && y <= H) marks.set(y * cols + x, [tick, 'n'])
+        if (x >= 1 && x <= W && y >= 1 && y <= H) marks.set(y * cols + x, [tick, 'strong'])
       }
-      marks.set(Math.round(cy) * cols + Math.round(cx), [String(f.slot), 'n'])
+      marks.set(Math.round(cy) * cols + Math.round(cx), [String(f.slot), 'strong'])
     }
 
     // Only the corners of a frame, with a label in each bottom corner.
     const left = ` ${touch.count()} finger${touch.count() === 1 ? '' : 's'} `, right = ' x → · y ↑ '
     const gap = (n) => ' '.repeat(Math.max(0, n))
-    let html = `<span class="b">┌${gap(cols - 2)}┐</span>\n`
+    let html = `<span class="corner">┌${gap(cols - 2)}┐</span>\n`
     for (let y = 1; y <= H; y++) {
       let row = ' ', run = '', runClass = ''
       const flush = () => { if (run) row += runClass ? `<span class="${runClass}">${run}</span>` : run; run = '' }
@@ -295,7 +300,7 @@ note("c3 e3 g3 b3").s("sawtooth")
         } else {
           const dot = x % 8 === 0 && y % 4 === 0
           ch = dot ? '·' : ' '
-          cls = dot ? 'g' : ''
+          cls = dot ? 'grid' : ''
         }
         if (cls !== runClass) { flush(); runClass = cls }
         run += ch
@@ -303,21 +308,29 @@ note("c3 e3 g3 b3").s("sawtooth")
       flush()
       html += row + '\n'
     }
-    html += `<span class="b">└</span><span class="l">${left}</span>${gap(cols - 2 - left.length - right.length)}` +
-            `<span class="l">${right}</span><span class="b">┘</span>`
+    html += `<span class="corner">└</span><span class="caption">${left}</span>${gap(cols - 2 - left.length - right.length)}` +
+            `<span class="caption">${right}</span><span class="corner">┘</span>`
     ascii.innerHTML = html
   }
+
+  let shownRows = ''
 
   function draw() {
     renderAscii()
 
     hint.style.display = touch.fingers.length ? 'none' : 'grid'
     status.className = touch.connected ? 'on' : 'off'
-    status.textContent = touch.connected ? 'connected' : 'Not connected. Is the app running?'
-    rows.innerHTML = touch.fingers.map((f) =>
+    setText(status, touch.connected ? 'connected' : 'Not connected. Is the app running?')
+
+    // The numbers table is only rebuilt when a number changed.
+    const tableRows = touch.fingers.map((f) =>
       `<tr><td>${f.slot}</td><td>${fmt(f.x)}</td><td>${fmt(f.y)}</td><td>${fmt(f.pressure)}</td>` +
       `<td>${fmt(f.size)}</td><td>${fmt(f.angle)}</td><td>${fmt(f.rawPressure)}</td><td>${fmt(f.rawSize)}</td></tr>`
     ).join('')
+    if (tableRows !== shownRows) {
+      rows.innerHTML = tableRows
+      shownRows = tableRows
+    }
 
     requestAnimationFrame(draw)
   }

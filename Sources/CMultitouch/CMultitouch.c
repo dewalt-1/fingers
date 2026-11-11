@@ -46,7 +46,8 @@ static void frameCallback(MTDeviceRef device, MTTouch *touches, int count, doubl
     (void)frame;
     if (!userCallback) return;
     MTContact out[MAX_CONTACTS];
-    int n = count < MAX_CONTACTS ? count : MAX_CONTACTS;
+    // A count that makes no sense (possible if a macOS update changes this private API) is treated as empty.
+    int n = (!touches || count < 0) ? 0 : count < MAX_CONTACTS ? count : MAX_CONTACTS;
     for (int i = 0; i < n; i++) {
         MTTouch *t = &touches[i];
         out[i] = (MTContact){
@@ -54,14 +55,11 @@ static void frameCallback(MTDeviceRef device, MTTouch *touches, int count, doubl
             .state = t->state,
             .x = t->normalizedPosition.position.x,
             .y = t->normalizedPosition.position.y,
-            .vx = t->normalizedPosition.velocity.x,
-            .vy = t->normalizedPosition.velocity.y,
             .size = t->total,
             .pressure = t->pressure,
             .angle = t->angle,
             .majorAxis = t->majorAxis,
             .minorAxis = t->minorAxis,
-            .density = t->density,
         };
     }
     userCallback(out, n, timestamp, (long)device);
@@ -83,7 +81,8 @@ static bool loadFramework(void) {
 int mt_start(MTContactCallback callback) {
     if (!loadFramework()) return 0;
     mt_stop();
-    userCallback = callback;
+    // Written once, before any device runs: the trackpad thread reads it, so it must not change later.
+    if (userCallback != callback) userCallback = callback;
     devices = pMTDeviceCreateList();
     if (!devices) return 0;
     CFIndex n = CFArrayGetCount(devices);

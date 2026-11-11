@@ -19,5 +19,6 @@ let package = Package(
                 .linkedFramework("Carbon"),
             ]
         ),
+        .testTarget(name: "FingersTests", dependencies: ["Fingers", "CMultitouch"]),
     ]
 )
