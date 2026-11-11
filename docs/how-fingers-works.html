@@ -229,7 +229,7 @@
           <tr><td><code>Fingers/main.swift</code></td><td>Entry point. Creates the app, makes it menu-bar only (no Dock icon), and starts the event loop.</td><td class="num">8</td></tr>
           <tr><td><code>Fingers/AppDelegate.swift</code></td><td>The hub. Opens the window, builds the menu-bar menu, saves settings, answers the window's messages, and fans every touch frame out to the outputs that are switched on.</td><td class="num">294</td></tr>
           <tr><td><code>Fingers/MainWindow.swift</code></td><td>The app window: a WebKit view showing the live page, plus the two-way message channel between page and app. Switches the Dock icon on and off as the window opens and closes.</td><td class="num">101</td></tr>
-          <tr><td><code>Fingers/TouchInput.swift</code></td><td>Turns raw contacts into <code>TouchFrame</code>s: gives each finger a stable slot, scales values to 0–1 (<code>Calibration</code>), detects lifts. Also has the <code>--demo</code> fake fingers.</td><td class="num">148</td></tr>
+          <tr><td><code>Fingers/TouchInput.swift</code></td><td>Turns raw contacts into <code>TouchFrame</code>s: gives each finger a stable slot, scales values to 0–1 (<code>Calibration</code>), detects lifts.</td><td class="num">148</td></tr>
           <tr><td><code>Fingers/HotKeys.swift</code></td><td>Global shortcuts (⌃⌥⌘T for performance mode, ⌃⌥⌘F to bring the window back). They work from any app, with no permission needed.</td><td class="num">38</td></tr>
           <tr><td><code>Fingers/OSCOutput.swift</code></td><td>Encodes OSC messages by hand and sends them over a UDP socket.</td><td class="num">106</td></tr>
           <tr><td><code>Fingers/MIDIOutput.swift</code></td><td>Creates the virtual “Fingers” MIDI port and sends notes and CCs, skipping CCs whose value didn't change.</td><td class="num">80</td></tr>
@@ -548,6 +548,7 @@ private func claimSlot(for key: Key) -> Int? {
     </figure>
     <div class="prose">
       <p>The tap is a callback macOS runs for every mouse-type event before any app sees it. Returning <code>nil</code> drops the event. For cursor moves, the callback also calls <code>CGWarpMouseCursorPosition</code> to put the cursor back where it was when you switched modes. macOS only lets an app tap and drop events if it has <strong>Accessibility</strong> permission, which is why the first ⌃⌥⌘T shows a system prompt.</p>
+      <p><strong>Two ways out.</strong> A frozen cursor must never trap you, so the mode has two exits and won't switch on unless at least one works. The first is the global shortcut below. The second is the tap itself: it also sees key presses, lets every key through untouched, and switches the mode off when it sees ⌃⌥⌘T.</p>
       <p>The shortcut (registered in <code>HotKeys.swift</code>) uses Carbon's <code>RegisterEventHotKey</code>, an old but reliable API that needs no permission. That matters because the shortcut has to work while the mouse is frozen: it's your only way out of the mode, since you can't click the menu bar.</p>
     </div>
   </section>
@@ -625,6 +626,11 @@ private func claimSlot(for key: Key) -> Int? {
       <li><span class="pill ok">Works</span><span>The window opens at launch with the Dock icon, and its page connects to the app. The switch layout was checked at the window's default size.</span></li>
       <li><span class="pill ok">Works</span><span>Clicking the switches inside the window. The menu stays in sync, and MIDI stops within a second of switching it off.</span></li>
       <li><span class="pill ok">Works</span><span>Angle with a flat thumb: after the fix, 48% of frames carried a real angle across 0.06–3.0. A round fingertip still reads exactly π/2, because the hardware only measures angle for elongated contacts. Each finger holds its last real angle.</span></li>
+      <li><span class="pill ok">Works</span><span>No stuck fingers. Lifts are now also sent when an output is switched off mid-touch, when the trackpads reconnect, and in <code>touch.js</code> when the app quits, and OSC lifts keep the last position. The last two were checked with test fingers; switching an output off mid-touch hasn't been tried by hand.</span></li>
+      <li><span class="pill ok">Works</span><span>Opening the app twice: the second copy asks the first to show its window and quits.</span></li>
+      <li><span class="pill ok">Works</span><span>The window retries loading its page if the app's server isn't ready yet, and the trackpad watcher doesn't fire by itself or cause repeated reconnects.</span></li>
+      <li><span class="pill todo">To check</span><span>The second way out of Performance Mode (the mode itself now watches for ⌃⌥⌘T, and refuses to switch on without a working shortcut), a Magic Trackpad connecting while the app runs, and the message the window shows when its page can't load.</span></li>
+      <li><span class="pill todo">To check</span><span>Reconnecting after a real lid close or lock-screen unlock, and the "port 8765 is busy" message when another program holds the port.</span></li>
       <li><span class="pill todo">To check</span><span>The Chrome permission prompt itself, in a normal Chrome window. Headless testing could only switch the check off.</span></li>
       <li><span class="pill todo">To check</span><span>Safari and Firefox connecting to localhost from https pages.</span></li>
       <li><span class="pill todo">To check</span><span>Performance mode, which needs a human to grant Accessibility and press ⌃⌥⌘T.</span></li>

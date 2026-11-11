@@ -13,9 +13,18 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     private var window: NSWindow?
     private var webView: WKWebView?
     private let onMessage: ([String: Any]) -> Void
+    /// Why the page can't be shown (e.g. "port 8765 is busy"); the window shows this instead.
+    private var problem: String?
+    private var loadAttempts = 0
 
     init(onMessage: @escaping ([String: Any]) -> Void) {
         self.onMessage = onMessage
+    }
+
+    /// Replaces the page with a plain explanation when the app's server can't serve it.
+    func showProblem(_ reason: String) {
+        problem = reason
+        loadPage()
     }
 
     var isVisible: Bool { window?.isVisible ?? false }
@@ -43,7 +52,9 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.setValue(false, forKey: "drawsBackground")  // no white flash before the page paints
-        webView.load(URLRequest(url: URL(string: "http://localhost:\(WebServer.port)/")!))
+        self.webView = webView
+        loadAttempts = 0
+        loadPage()
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 960, height: 760),
@@ -74,7 +85,6 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         if !window.setFrameUsingName("FingersMain") { window.center() }
 
         self.window = window
-        self.webView = webView
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -83,6 +93,60 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         webView = nil
         window = nil
         NSApp.setActivationPolicy(.accessory)
+    }
+
+    // MARK: - Loading the page
+
+    private func loadPage() {
+        guard let webView else { return }
+        if let problem {
+            webView.loadHTMLString(MainWindow.problemPage(problem), baseURL: nil)
+        } else {
+            webView.load(URLRequest(url: URL(string: "http://localhost:\(WebServer.port)/")!))
+        }
+    }
+
+    /// The server starts a moment after launch, so the first load can lose that race. Try again
+    /// for a few seconds before giving up and saying so.
+    private func retryLoad(after error: Error) {
+        guard problem == nil, (error as NSError).code != NSURLErrorCancelled else { return }
+        loadAttempts += 1
+        guard loadAttempts <= 10 else {
+            showProblem("the window couldn't reach the app's own server")
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.loadPage() }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        retryLoad(after: error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        retryLoad(after: error)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        loadAttempts = 0
+    }
+
+    /// WebKit runs the page in a separate process; if that ever dies the view goes blank, so reload.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        loadPage()
+    }
+
+    private static func problemPage(_ reason: String) -> String {
+        """
+        <!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
+        <body style="margin:0;padding:48px 16px;font:14px/1.5 Arial,sans-serif;background:transparent;color:CanvasText">
+        <div style="max-width:560px;margin:0 auto">
+        <h1 style="font-size:24px;font-weight:400;margin:0 0 20px">\(AppDelegate.displayName)</h1>
+        <p>This view can't be shown: \(reason).</p>
+        <p style="opacity:.6">OSC and MIDI are still being sent. Browser pages (Hydra, Strudel, p5) can't connect
+        until this is fixed. If another program is using port \(WebServer.port), quit it and open
+        \(AppDelegate.displayName) again.</p>
+        </div></body>
+        """
     }
 
     // MARK: - Links open in the default browser, not inside the window

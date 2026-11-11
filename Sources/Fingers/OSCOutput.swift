@@ -5,15 +5,20 @@ import Foundation
 ///
 ///   /multitouch/frame         [timestamp(d), count(i)]
 ///   /multitouch/count         [count(i)]
-///   /multitouch/finger/<id>   [x, y, pressure, majorAxis, minorAxis, angle, state(i)]   (same as the old MultitouchOSC)
-///   /multitouch/slot/<n>      [down(i), x, y, pressure, size]                           (down = 0 once on release)
+///   /multitouch/finger/<id>   [x, y, pressure, majorAxis, minorAxis, angle, state(i)]   (old MultitouchOSC layout; pressure is 0…1)
+///   /multitouch/slot/<n>      [down(i), x, y, pressure, size]                           (down = 0 once on release, at the last position)
+///
+/// Used only on TouchInput's queue.
 final class OSCOutput {
-    var port: UInt16 = 9000
+    static let port: UInt16 = 9000
+
     var broadcast = false {
         didSet { setBroadcast(broadcast) }
     }
 
     private let fd: Int32
+    /// Where each slot was last seen, so its release can keep the position (it holds, like everywhere else).
+    private var lastPosition: [Int: (x: Float, y: Float)] = [:]
 
     init() {
         fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
@@ -21,7 +26,8 @@ final class OSCOutput {
 
     deinit { close(fd) }
 
-    var destinationDescription: String {
+    /// For the menu and window, which read the saved setting rather than this queue's state.
+    static func destinationDescription(broadcast: Bool) -> String {
         "\(broadcast ? "local network" : "127.0.0.1"):\(port)"
     }
 
@@ -34,16 +40,18 @@ final class OSCOutput {
                 .float(f.majorAxis).float(f.minorAxis).float(f.angle).int(f.state))
             send(OSCMessage("/multitouch/slot/\(f.slot)")
                 .int(1).float(f.x).float(f.y).float(f.pressure).float(f.size))
+            lastPosition[f.slot] = (f.x, f.y)
         }
         for slot in frame.released {
-            send(OSCMessage("/multitouch/slot/\(slot)").int(0).float(0).float(0).float(0).float(0))
+            let at = lastPosition.removeValue(forKey: slot) ?? (0.5, 0.5)
+            send(OSCMessage("/multitouch/slot/\(slot)").int(0).float(at.x).float(at.y).float(0).float(0))
         }
     }
 
     private func send(_ message: OSCMessage) {
         var addr = sockaddr_in()
         addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_port = port.bigEndian
+        addr.sin_port = OSCOutput.port.bigEndian
         addr.sin_addr.s_addr = broadcast ? INADDR_BROADCAST : inet_addr("127.0.0.1")
         let data = message.encoded()
         data.withUnsafeBytes { bytes in

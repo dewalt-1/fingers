@@ -8,7 +8,7 @@ let package = Package(
     ],
     targets: [
         // Thin C shim over Apple's private MultitouchSupport framework (loaded at runtime).
-        .target(name: "CMultitouch"),
+        .target(name: "CMultitouch", linkerSettings: [.linkedFramework("IOKit")]),
         .executableTarget(
             name: "Fingers",
             dependencies: ["CMultitouch"],

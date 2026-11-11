@@ -10,7 +10,7 @@
 //   touch.angle(0)                radians 0…π; only a flat thumb has one, a fingertip keeps its last angle
 //   touch.down(0)                 1 while the finger is on the pad, else 0
 //   touch.count()                 number of fingers down
-//   touch.fingers                 array of the fingers down right now: {slot, x, y, pressure, size, angle}
+//   touch.fingers                 array of the fingers down right now: {slot, x, y, pressure, size, angle, down, rawPressure, rawSize}
 //   touch.onFrame(fn)             call fn(touch.fingers) on every frame
 //   touch.connected               true while the Fingers app is reachable
 //
@@ -74,6 +74,9 @@
     socket.onclose = () => {
       if (touch.connected) console.log('[touch] lost connection to Fingers, retrying…')
       touch.connected = false
+      // Nothing will report these fingers lifting now, so lift them here (position holds, as usual).
+      for (const s of slots) Object.assign(s, { pressure: 0, size: 0, down: 0 })
+      touch.fingers = []
       if (!closed) retry = setTimeout(connect, 1000)
     }
   }

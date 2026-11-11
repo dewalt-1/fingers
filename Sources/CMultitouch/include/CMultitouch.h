@@ -26,4 +26,8 @@ int mt_start(MTContactCallback callback);
 /// Stops and releases every device started by mt_start.
 void mt_stop(void);
 
+/// Calls `changed` on the main run loop whenever a multitouch device appears or disappears
+/// (e.g. a Magic Trackpad connecting), so the caller can mt_start again. Call once, from the main thread.
+void mt_watch_devices(void (*changed)(void));
+
 #endif
